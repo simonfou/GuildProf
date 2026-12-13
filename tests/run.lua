@@ -3,7 +3,7 @@
 -- environment, on a simulated guild channel with a virtual clock.
 
 local ROOT = "GuildProf/Core/"
-local MODULES = { "Codec", "Store", "Roster", "Version", "Comm", "Sync", "Index" }
+local MODULES = { "Codec", "Store", "Wish", "Roster", "Version", "Comm", "Sync", "Index" }
 
 -- Generated recipe data, loaded once and shared by every simulated player.
 local dataNs = {}
@@ -133,6 +133,7 @@ local function login(node)
 	node.ns.baseName = node.name:match("^%S+")
 	node.ns.Store.Bind(node.db, node.guild)
 	node.ns.Version.Bind(node.db, node.guild)
+	node.ns.Wish.Bind(node.db, node.guild)
 	node.ns.Sync.heard = {} -- a new session
 	after(1, function() node.ns.Sync.Hello() end)
 end
@@ -681,6 +682,79 @@ do
 	check(count("V sent: older copy at " .. legacy.name) == 0, "a copy without announcements gets no answer")
 	check(obs.db.guilds.TestGuild.versions[legacy.name] == "", "versions kept in the SavedVariables")
 	check(obs.ns.Version.Outdated(newer.name) == nil, "the newest copy is not older")
+end
+
+-- 11. Wishlists: the list store, then a W on the guild channel.
+do
+	local W = probe.ns.Wish
+	local db = { guilds = { G = { wishes = {
+		Good = { rev = 5, ids = C.EncodeIDs({ 10, 20 }) },
+		NoRev = { ids = "" },
+		BadIds = { rev = 1, ids = "!" },
+		NotATable = 3,
+	} } } }
+	W.Bind(db, "G")
+	check(table.concat(W.Owners(), ",") == "Good", "Bind keeps only well-formed lists: " .. table.concat(W.Owners(), ","))
+	check(W.Put("Ann", 2, C.EncodeIDs({ 20, 30 })), "a new list is stored")
+	check(not W.Put("Ann", 2, C.EncodeIDs({ 40 })) and not W.Put("Ann", 1, C.EncodeIDs({ 40 })), "the same or an older rev is refused")
+	check(not W.Put("Ann", 9, "!") and not W.Put("Ann", 9, nil) and not W.Put("", 9, "") and not W.Put("Ann", "9", ""),
+		"malformed lists are refused")
+	local many = {}
+	for i = 1, W.MAX + 1 do many[i] = i * 3 end
+	check(not W.Put("Ann", 9, C.EncodeIDs(many)), "a list over the maximum is refused")
+	many[#many] = nil
+	check(W.Put("Zed", 1, C.EncodeIDs(many)), "a list at the maximum is stored")
+	W.Remove("Zed")
+	check(table.concat(W.Wanters(20), ",") == "Ann,Good" and #W.Wanters(10) == 1 and #W.Wanters(99) == 0, "wanters per recipe, sorted")
+	check(W.Put("Ann", 3, "") and #W.Wanters(30) == 0 and table.concat(W.Wanters(20), ",") == "Good", "an empty list with a higher rev clears")
+	check(db.guilds.G.wishes.Ann.ids == "", "the empty list is kept, so an older one cannot come back")
+
+	-- Samples: in memory, shown instead of the saved list of the same name.
+	W.Sample(function()
+		W.Put("Good", 1, C.EncodeIDs({ 77 }))
+		W.Put("Sam", 1, C.EncodeIDs({ 77, 10 }))
+	end)
+	check(W.HasSamples() and table.concat(W.Wanters(77), ",") == "Good,Sam" and table.concat(W.Wanters(10), ",") == "Sam",
+		"samples shown over the saved lists")
+	check(db.guilds.G.wishes.Sam == nil and db.guilds.G.wishes.Good.rev == 5, "samples never reach the saved table")
+	check(W.Put("Later", 1, C.EncodeIDs({ 10 })) and db.guilds.G.wishes.Later ~= nil, "a list received meanwhile is saved")
+	local ok = pcall(W.Sample, function() error("boom") end)
+	check(not ok and W.Put("After", 1, "") and db.guilds.G.wishes.After ~= nil, "an error inside Sample does not leave it on")
+	W.ClearSamples()
+	check(not W.HasSamples() and #W.Wanters(77) == 0 and table.concat(W.Wanters(10), ",") == "Good,Later", "clearing brings the saved lists back")
+
+	-- On the guild channel: every online member keeps the sender's list
+	-- under the sender's name; a list in several messages arrives whole.
+	local sender = nodes[names[20]]
+	local ids = {}
+	for i = 1, W.MAX do ids[i] = 2000 + i * 2111 end
+	local body = "W" .. C.ToB36(7) .. "\t" .. C.EncodeIDs(ids)
+	check(#body > 240, "the list needs more than one message (" .. #body .. " bytes)")
+	local members, holding = 0, 0
+	sender.ns.Comm.Send("GUILD", body)
+	runUntil(clock + 30)
+	for _, n in pairs(nodes) do
+		if n.online and n.guild == "TestGuild" and n ~= sender then
+			members = members + 1
+			local w = n.ns.Wish.Get(sender.name)
+			if w and w.rev == 7 and #C.DecodeIDs(w.ids) == W.MAX and n.db.guilds.TestGuild.wishes[sender.name] == w then
+				holding = holding + 1
+			end
+		end
+	end
+	check(members > 5 and holding == members, ("a W on the guild channel: %d/%d members hold the list"):format(holding, members))
+	check(sender.ns.Wish.Get(sender.name) == nil, "the sender's own echo stores nothing")
+	local outsider = nodes["Outsider Stranger"]
+	check(outsider.online and outsider.ns.Wish.Get(sender.name) == nil, "another guild does not receive it")
+	local member = nodes[names[19]]
+	outsider.ns.Comm.Send("WHISPER", "W" .. C.ToB36(9) .. "\t" .. C.EncodeIDs({ 5 }), member.name)
+	runUntil(clock + 10)
+	check(member.online and member.ns.Wish.Get(outsider.name) == nil, "a whispered W from outside the guild is not stored")
+	sender.ns.Comm.Send("GUILD", "W" .. C.ToB36(8) .. "\t")
+	sender.ns.Comm.Send("GUILD", "Wnot a list")
+	runUntil(clock + 10)
+	local w = member.ns.Wish.Get(sender.name)
+	check(w and w.rev == 8 and w.ids == "", "an empty W clears the list; a malformed one changes nothing")
 end
 
 print(("%d checks, %d failures"):format(checks, failures))

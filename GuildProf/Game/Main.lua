@@ -70,6 +70,11 @@ function ns.OnRecordChanged(owner)
 	ns.UI.RefreshSoon()
 end
 
+function ns.OnWishChanged(owner)
+	ns.Debug("wishlist", owner)
+	ns.UI.RefreshSoon()
+end
+
 ---------------------------------------------------------------- roster
 
 function ns.RequestRoster()
@@ -143,6 +148,7 @@ local function bindGuild()
 	ns.solo = key == ""
 	Store.Bind(ns.db, key)
 	Version.Bind(ns.db, key)
+	ns.Wish.Bind(ns.db, key)
 	if own then
 		Store.Put(ns.me, own.rev, own.data)
 	end
@@ -313,10 +319,13 @@ SlashCmdList.GUILDPROF = function(msg)
 		ns.Scan.Basic()
 		ns.Scan.Window()
 		ns.Print("scanned")
+	elseif cmd == "demo" then
+		ns.Print(ns.Demo.Toggle())
+		ns.UI.RefreshSoon()
 	elseif cmd == "debug" then
 		ns.db.debug = not ns.db.debug
 		ns.Print("debug", ns.db.debug and "on" or "off")
 	else
-		ns.Print("/gp, /gp status, /gp sync, /gp scan, /gp update, /gp debug")
+		ns.Print("/gp, /gp status, /gp sync, /gp scan, /gp update, /gp demo, /gp debug")
 	end
 end

@@ -857,6 +857,121 @@ ok, err = pcall(function()
 end)
 check(ok, "wishlist: " .. tostring(err))
 
+-- Sample wishlists (/gp demo): a few members' names get a wishlist that
+-- enters as a guild-channel message would. Nothing is sent, nothing is
+-- saved, and the command again removes them. The wishlist entry then lists
+-- what anyone wants and names who; the detail does too.
+ok, err = pcall(function()
+	local C = ns.Codec
+	local extras = { "Gil Demo", "Hana Demo", "Ivo Demo" }
+	for _, name in ipairs(extras) do
+		ns.Store.Put(name, 1800001000, C.EncodeProfs({ [185] = { level = 10, max = 75 } }))
+	end
+	ns.UI.ToggleWish(18455)
+	local sent = 0
+	local realSend = C_ChatInfo.SendAddonMessage
+	C_ChatInfo.SendAddonMessage = function(...) sent = sent + 1 return realSend(...) end
+	local heardBefore = {}
+	for k, v in pairs(ns.Sync.heard) do heardBefore[k] = v end
+	local realPrint, out = print, {}
+	local function demo()
+		out = {}
+		print = function(...) out[#out + 1] = table.concat({ ... }, " ") end
+		SlashCmdList.GUILDPROF("demo")
+		print = realPrint
+		runTimers(clock + 1)
+	end
+	local function wishRows()
+		local list, note = {}, nil
+		for _, r in ipairs(rows()) do
+			local e = r:IsShown() and r.entry
+			if e and e.kind == "recipe" then list[#list + 1] = r end
+			if e and e.kind == "note" then note = e.text end
+		end
+		return list, note
+	end
+	local tab
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == "wish" then tab = w end
+	end
+
+	demo()
+	check(#out == 1 and out[1]:find("demo on: sample wishlists for ", 1, true), "the command says what it did: " .. tostring(out[1]))
+	check(sent == 0, "nothing is sent (" .. sent .. " messages)")
+	check(next(ns.db.guilds["Test Guild"].wishes) == nil, "nothing is saved")
+	for k in pairs(ns.Sync.heard) do
+		check(heardBefore[k], "a sample does not count as hearing " .. k .. " on the guild channel")
+	end
+	local owners, emptied = 0, 0
+	for _, owner in ipairs(ns.Store.Owners()) do
+		local w = ns.Wish.Get(owner)
+		if w then
+			owners = owners + 1
+			check(out[1]:find(owner, 1, true), owner .. " is named by the command")
+			if w.rev == 2 and w.ids == "" then emptied = emptied + 1 end
+		end
+	end
+	check(owners == 4 and ns.Wish.Get(ns.me) == nil, "four other members get a sample (" .. owners .. ")")
+	check(emptied == 1, "one of them emptied the list afterwards")
+	local ids, two = 0, nil
+	for id, list in pairs(ns.Wish.All()) do
+		ids = ids + 1
+		if #list == 2 then two = id end
+	end
+	check(ids >= 6 and two ~= nil, "several recipes, one wanted by two members (" .. ids .. ")")
+	check(#ns.Wish.Wanters(18455) == 1, "the player's own wish is on a member's sample too")
+
+	tab:Click()
+	local list = wishRows()
+	check(#list == ids and tab.text:GetText():find("  |cffaaaaaa" .. ids .. "|r", 1, true),
+		"the entry lists and counts every wished recipe: " .. #list .. " rows, " .. tab.text:GetText())
+	local known, unknown = 0, 0
+	for _, r in ipairs(list) do
+		local e = r.entry
+		if e.unknown then unknown = unknown + 1 else known = known + 1 end
+		check(e.wanters[1] and r.count:GetText():find(e.wanters[1], 1, true), "a row names who wants it")
+		check(e.own == (e.id == 18455), "the player's own wishes are told apart")
+		if e.id == two then
+			check(r.count:GetText() == "|cffaaaaaa" .. e.wanters[1] .. " +1|r", "two wanters: " .. r.count:GetText())
+		end
+	end
+	check(known > 0 and unknown > 0, ("recipes a member crafts and recipes nobody knows (%d, %d)"):format(known, unknown))
+	local d = ns.UI.detail
+	for _, r in ipairs(list) do
+		if r.entry.id == 18455 then r:Click("LeftButton") end
+	end
+	local other = ns.Wish.Wanters(18455)[1]
+	check(d.wantedTitle:IsShown() and d.wanted:IsShown() and d.wanted:GetText():find("^You, |c%x+" .. other .. "|r$"),
+		"the detail names the player and the member: " .. tostring(d.wanted:GetText()))
+	check(d.wantedTitle._point[2] == d.crafters[1], "under the last crafter")
+	for _, r in ipairs(list) do
+		if r.entry.id == two then r:Click("LeftButton") end
+	end
+	local a, b = unpack(ns.Wish.Wanters(two))
+	check(d.wanted:GetText():find(a, 1, true) and d.wanted:GetText():find(b, 1, true) and not d.wanted:GetText():find("You", 1, true),
+		"both members named, not the player: " .. tostring(d.wanted:GetText()))
+	check(d.where:IsShown() and d.wantedTitle._point[2] == d.where, "under where to find a recipe nobody knows")
+
+	demo()
+	check(#out == 1 and out[1]:find("demo off", 1, true) and sent == 0, "the command again removes them: " .. tostring(out[1]))
+	check(next(ns.Wish.All()) == nil and not ns.Wish.HasSamples(), "no sample left")
+	list = wishRows()
+	check(#list == 1 and list[1].entry.id == 18455 and list[1].count:GetText() == "", "the entry is back to the player's own wish")
+	list[1]:Click("LeftButton")
+	check(d.wanted:IsShown() and d.wanted:GetText() == "You", "the detail names the player alone: " .. tostring(d.wanted:GetText()))
+	ns.UI.ToggleWish(18455)
+	local _, note = wishRows()
+	check(note == ns.UI.L.WISH_EMPTY and not d.wanted:IsShown(), "nothing wished: the note, and no wanted line")
+
+	C_ChatInfo.SendAddonMessage = realSend
+	for _, name in ipairs(extras) do ns.Store.Remove(name) end
+	ns.db.wish = nil
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == 197 then w:Click() end
+	end
+end)
+check(ok, "demo: " .. tostring(err))
+
 -- The left column fits the window: on the guild frame the window is
 -- shorter, and its entries move closer instead of running into the member
 -- counts and the sync button below them.
@@ -1041,12 +1156,19 @@ ok, err = pcall(function()
 	local C = ns.Codec
 	local gone = C.EncodeProfs({ [197] = { level = 90, max = 150, ids = C.EncodeIDs({ 2963 }) } })
 	ns.Store.Put("Carol Gone", 1800000600, gone)
+	ns.Wish.Put("Carol Gone", 5, C.EncodeIDs({ 2963 }))
+	ns.Wish.Put("Dave Gone", 5, C.EncodeIDs({ 2963 }))
+	ns.Wish.Put("Bob Jones", 5, C.EncodeIDs({ 2963 }))
 	event("GUILD_ROSTER_UPDATE")
 	check(ns.Store.Get("Carol Gone") ~= nil, "roster without the player's server name: nothing removed")
+	check(#ns.Wish.Owners() == 3, "nor any wishlist")
 	check(ns.db.diag.roster:find("trusted false"), "diag.roster: " .. tostring(ns.db.diag.roster))
 	ns.Sync.OnOwnEcho("Alice Smith")
 	event("GUILD_ROSTER_UPDATE")
 	check(ns.Store.Get("Carol Gone") == nil, "a roster update removes the departed member")
+	check(table.concat(ns.Wish.Owners(), ",") == "Bob Jones", "and the wishlists of characters the roster no longer lists: "
+		.. table.concat(ns.Wish.Owners(), ","))
+	ns.Wish.Remove("Bob Jones")
 	check(ns.Store.Get("Bob Jones") ~= nil and ns.Store.Get("Alice Smith") ~= nil, "members and own record kept")
 	check(ns.db.diag.roster == "2/2 listed, trusted true, first Alice Smith", "diag.roster: " .. tostring(ns.db.diag.roster))
 	check(ns.IsOnline("Alice Smith") == true and ns.IsOnline("Bob Jones") == false, "online state from the roster")

@@ -129,7 +129,8 @@ end
 -- than half of the members' records would go: that points at a roster
 -- read wrong, not a purge. Aliases stay out of that count: each one is
 -- matched to a name the roster lists.
--- Returns the number removed and a description (or the reason for none).
+-- Returns the number removed, wishlists included, and a description (or
+-- the reason for none).
 function Roster.Prune()
 	if not Store.IsBound() then
 		return 0, "no guild"
@@ -149,7 +150,8 @@ function Roster.Prune()
 	end
 	local what = {}
 	local members = #owners - #aliases
-	if #left * 2 > members then
+	local skipped = #left * 2 > members
+	if skipped then
 		what[1] = #left .. " of " .. members .. " records would go: skipped"
 		left = {}
 	elseif #left > 0 then
@@ -157,6 +159,20 @@ function Roster.Prune()
 	end
 	if #aliases > 0 then
 		what[#what + 1] = "other spellings removed: " .. table.concat(aliases, ", ")
+	end
+	-- Wishlists follow the same roster, unless it looks read wrong.
+	local wishes = 0
+	local Wish = ns.Wish
+	if Wish and not skipped then
+		for _, owner in ipairs(Wish.Owners()) do
+			if Roster.Former(owner) then
+				Wish.Remove(owner)
+				wishes = wishes + 1
+			end
+		end
+	end
+	if wishes > 0 then
+		what[#what + 1] = wishes .. " wishlists removed"
 	end
 	if #what == 0 then
 		return 0, "nobody left"
@@ -169,5 +185,5 @@ function Roster.Prune()
 			end
 		end
 	end
-	return #left + #aliases, table.concat(what, "; ")
+	return #left + #aliases + wishes, table.concat(what, "; ")
 end

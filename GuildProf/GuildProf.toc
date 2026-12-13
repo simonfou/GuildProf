@@ -10,6 +10,7 @@
 # Pure Lua 5.1, also loaded headless by tests/run.lua.
 Core\Codec.lua
 Core\Store.lua
+Core\Wish.lua
 Core\Roster.lua
 Core\Version.lua
 Core\Comm.lua
@@ -24,4 +25,5 @@ UI\Window.lua
 Game\Scan.lua
 Game\Merchant.lua
 Game\Mail.lua
+Game\Demo.lua
 Game\Main.lua

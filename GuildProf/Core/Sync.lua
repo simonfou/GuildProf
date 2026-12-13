@@ -11,6 +11,7 @@ local _, ns = ...
 --   N<owner>,<owner>,...           WHISPER  newcomer -> peer: records it needs
 --   R<owner>\t<rev>\t<data>        GUILD    a character's own record, when it changes
 --                                  WHISPER  any record, during a sync
+--   W<rev>\t<ids>                  GUILD    a character's wishlist, kept under its sender
 --
 -- Whispers are accepted only from players heard on the guild channel this
 -- session: the server delivers that channel to guild members only, and
@@ -362,6 +363,24 @@ handlers.R = function(body, channel, sender)
 		ns.OnRecordChanged(owner)
 	else
 		log("R", channel, "from", sender, "for", owner, "not newer")
+	end
+end
+
+-- A wishlist belongs to its sender: no name travels in the body.
+handlers.W = function(body, channel, sender)
+	local rev, ids = body:match("^([0-9a-z]+)\t(.*)$")
+	rev = rev and Codec.FromB36(rev)
+	local Wish = ns.Wish
+	if not rev or not Wish then
+		return
+	end
+	if Wish.Put(sender, rev, ids) then
+		log("W", channel, "from", sender, "stored")
+		if ns.OnWishChanged then
+			ns.OnWishChanged(sender)
+		end
+	else
+		log("W", channel, "from", sender, "not newer, or malformed")
 	end
 end
 

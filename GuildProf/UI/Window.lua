@@ -37,7 +37,9 @@ local L = {
 	TAUGHT_BY = "Taught by",
 	WISH_HEADER = "Wishlist (%s)",
 	WISH_TAB = "Wishlist",
-	WISH_TAB_HINT = "Every recipe marked with the star, by profession",
+	WISH_TAB_HINT = "Recipes marked with the star, yours and other members', by profession",
+	WANTED_BY = "Wanted by",
+	YOU = "You",
 	WISH_EMPTY = "Nothing yet: click the star of a recipe to add it.",
 	WISH_ADD = "Add to your wishlist",
 	WISH_REMOVE = "Remove from your wishlist",
@@ -359,6 +361,34 @@ local function colorOwner(fs, owner)
 	end
 end
 
+-- Who has a recipe on a wishlist: the player first (own = true), then
+-- the other members, by name.
+local function wantedBy(id)
+	local own = ns.db and ns.db.wish and ns.db.wish[id] and true or false
+	local others = {}
+	for _, owner in ipairs(ns.Wish.Wanters(id)) do
+		if owner ~= ns.me then
+			others[#others + 1] = owner
+		end
+	end
+	return own, others
+end
+
+-- Every recipe on a wishlist, the player's or another member's, as a set.
+local function wishedIDs()
+	local set = {}
+	for id in pairs(ns.db and ns.db.wish or {}) do set[id] = true end
+	for id, owners in pairs(ns.Wish.All()) do
+		for _, owner in ipairs(owners) do
+			if owner ~= ns.me then
+				set[id] = true
+				break
+			end
+		end
+	end
+	return set
+end
+
 ---------------------------------------------------------------- detail pane
 
 -- Whether the player sends a reagent: their choice, else whether the bags
@@ -546,6 +576,17 @@ local function buildDetail(parent)
 	d.where:SetJustifyV("TOP")
 	d.where:SetWordWrap(true)
 	d.where:SetSpacing(3)
+
+	-- Who has the recipe on a wishlist.
+	d.wantedTitle = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	d.wantedTitle:SetText(L.WANTED_BY)
+	d.wanted = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	d.wanted:SetPoint("TOPLEFT", d.wantedTitle, "BOTTOMLEFT", 0, -4)
+	d.wanted:SetWidth(240)
+	d.wanted:SetJustifyH("LEFT")
+	d.wanted:SetJustifyV("TOP")
+	d.wanted:SetWordWrap(true)
+	d.wanted:SetSpacing(3)
 	return d
 end
 
@@ -577,6 +618,8 @@ local function refreshDetail()
 	d.taught:Hide()
 	d.whereTitle:Hide()
 	d.where:Hide()
+	d.wantedTitle:Hide()
+	d.wanted:Hide()
 	if not shown then
 		d.name:SetText(L.PICK)
 		d.name:SetTextColor(0.6, 0.6, 0.6)
@@ -627,9 +670,11 @@ local function refreshDetail()
 	-- reagents, then the crafters' title; more is added below.
 	local used = 36 + 6 + 12 + 10 + 14 + 4 + n * 22 + 12 + 14 + 4
 	local extra = 0
+	local tail -- the lowest widget drawn so far
 	if #sorted == 0 then
 		extra = 17
 		local b = d.crafters[1]
+		tail = b
 		b.owner = nil
 		b.text:SetText(L.NOBODY)
 		b.text:SetTextColor(0.55, 0.55, 0.55)
@@ -655,6 +700,7 @@ local function refreshDetail()
 			d.whereTitle:Show()
 			d.where:Show()
 			extra = extra + 12 + 14 + 4 + 20 + 12 + 14 + 4 + (d.where:GetStringHeight() or 0)
+			tail = d.where
 		end
 	end
 	-- Rows that fit under the reagents (the window is shorter on the guild frame).
@@ -666,15 +712,35 @@ local function refreshDetail()
 			d.more:SetPoint("TOPLEFT", d.crafters[fit], "BOTTOMLEFT", 0, -2)
 			d.more:Show()
 			extra = extra + 16
+			tail = d.more
 			break
 		end
 		extra = extra + 17
+		tail = b
 		b.owner = owner
 		local lvl = levelOf(owner, sl)
 		b.text:SetText(owner .. (lvl and ("  (" .. lvl .. ")") or ""))
 		colorOwner(b.text, owner)
 		b.mail:SetShown(owner ~= ns.me)
 		b:Show()
+	end
+	local own, others = wantedBy(id)
+	if own or #others > 0 then
+		local names = {}
+		if own then
+			names[1] = L.YOU
+		end
+		for _, owner in ipairs(others) do
+			local online = ns.IsOnline(owner)
+			names[#names + 1] = (online == true and "|cff40ff40" or online == false and "|cff8c8c8c" or "|cffffffff")
+				.. owner .. "|r"
+		end
+		d.wantedTitle:ClearAllPoints()
+		d.wantedTitle:SetPoint("TOPLEFT", tail, "BOTTOMLEFT", 0, -12)
+		d.wanted:SetText(table.concat(names, ", "))
+		d.wantedTitle:Show()
+		d.wanted:Show()
+		extra = extra + 12 + 14 + 4 + (d.wanted:GetStringHeight() or 0)
 	end
 	d:SetHeight(used + extra + 8)
 end
@@ -798,19 +864,24 @@ local function categories(recipes)
 	return order
 end
 
--- The player's wishlist: recipes of one profession marked with the star,
--- in the list's order. Saved with the account, not shared.
-local function wishedRecipes(sl)
+-- Wished recipes of one profession, in the list's order: the player's own
+-- (marked with the star, saved with the account), or with `everyone` the
+-- other members' too, each entry then naming who wants it.
+local function wishedRecipes(sl, everyone)
 	local list = {}
 	local greyAt = ns.RecipeGreyAt or {}
 	local needle = search and search:GetText():lower() or ""
-	for id in pairs(ns.db and ns.db.wish or {}) do
+	for id in pairs(everyone and wishedIDs() or ns.db and ns.db.wish or {}) do
 		local data = recipeData(id)
 		if data and data[1] == sl then
 			local name = recipeName(id)
 			if matches(id, name, needle) then
-				list[#list + 1] = { id = id, name = name, grey = greyAt[id] or 0, wish = true,
+				local e = { id = id, name = name, grey = greyAt[id] or 0, wish = true,
 					unknown = #Index.Crafters(id) == 0 and ns.RecipeItems and ns.RecipeItems[id] ~= nil }
+				if everyone then
+					e.own, e.wanters = wantedBy(id)
+				end
+				list[#list + 1] = e
 			end
 		end
 	end
@@ -839,12 +910,13 @@ local function entries()
 		return list
 	end
 	if selectedProf == WISH then
-		-- The wishlist entry: every wished recipe, one foldable group per
-		-- profession, in the left column's order.
+		-- The wishlist entry: every recipe the player or another member
+		-- wishes, one foldable group per profession, in the left column's
+		-- order.
 		local any
 		for _, group in ipairs({ ns.CRAFTING, ns.GATHERING }) do
 			for _, sl in ipairs(group) do
-				local wished = wishedRecipes(sl)
+				local wished = wishedRecipes(sl, true)
 				if #wished > 0 then
 					any = true
 					local key = WISH .. sl
@@ -1094,8 +1166,16 @@ local function refreshList()
 			r.text:SetFontObject("GameFontNormalSmall")
 			r.icon:SetTexture(recipeIcon(e.id))
 			r.text:SetTextColor(qualityColor(itemOf(e.id)))
-			r.count:SetText(e.unknown and ("|cffaaaaaa" .. sourceTag(ns.RecipeItems[e.id]) .. "|r")
-				or #Index.Crafters(e.id))
+			if e.wanters then
+				-- The wishlist entry names who wants the recipe; the star
+				-- stands for the player.
+				local more = #e.wanters - 1
+				r.count:SetText(e.wanters[1] and ("|cffaaaaaa" .. e.wanters[1]
+					.. (more > 0 and (" +" .. more) or "") .. "|r") or "")
+			else
+				r.count:SetText(e.unknown and ("|cffaaaaaa" .. sourceTag(ns.RecipeItems[e.id]) .. "|r")
+					or #Index.Crafters(e.id))
+			end
 			r.star.tex:SetAtlas(ns.db.wish and ns.db.wish[e.id] and "auctionhouse-icon-favorite"
 				or "auctionhouse-icon-favorite-off")
 			r.sel:SetShown(e.id == selectedRecipe)
@@ -1127,7 +1207,7 @@ local function refreshProfessions()
 		local n, name
 		if b.sl == WISH then
 			n, name = 0, L.WISH_TAB
-			for _ in pairs(ns.db.wish or {}) do n = n + 1 end
+			for _ in pairs(wishedIDs()) do n = n + 1 end
 		else
 			n, name = #Index.Members(b.sl), ns.ProfName(b.sl)
 		end

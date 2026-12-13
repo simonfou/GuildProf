@@ -114,15 +114,24 @@ local function pump()
 	end
 end
 
--- kind: "GUILD" or "WHISPER" (target required).
-function Comm.Send(kind, body, target)
+-- The addon messages that carry one body, in order.
+function Comm.Frame(body)
 	nextId = (nextId + 1) % 1296
 	local id = Codec.ToB36(nextId)
 	local parts = splitBody(body)
 	local n = Codec.ToB36(#parts)
-	local q = queues[kind]
+	local texts = {}
 	for i, part in ipairs(parts) do
-		q[#q + 1] = { text = id .. "." .. Codec.ToB36(i) .. "." .. n .. ":" .. part, target = target }
+		texts[i] = id .. "." .. Codec.ToB36(i) .. "." .. n .. ":" .. part
+	end
+	return texts
+end
+
+-- kind: "GUILD" or "WHISPER" (target required).
+function Comm.Send(kind, body, target)
+	local q = queues[kind]
+	for _, text in ipairs(Comm.Frame(body)) do
+		q[#q + 1] = { text = text, target = target }
 	end
 	if not ticker then
 		refill(GetTime())
