@@ -375,9 +375,16 @@ local function workOrder(owner)
 end
 
 local function buildDetail(parent)
-	local d = CreateFrame("Frame", nil, parent)
-	d:SetPoint("TOPLEFT", parent, "TOPLEFT", 540, -32)
-	d:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -14, 12)
+	-- The pane scrolls when a recipe needs more room than the window has;
+	-- its scroll bar hides while everything fits.
+	local holder = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
+	holder.scrollBarHideable = true
+	holder:SetPoint("TOPLEFT", parent, "TOPLEFT", 540, -32)
+	holder:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -34, 12)
+	local d = CreateFrame("Frame", nil, holder)
+	d:SetSize(244, 1)
+	holder:SetScrollChild(d)
+	d.scroll = holder
 
 	d.icon = CreateFrame("Button", nil, d)
 	d.icon:SetSize(36, 36)
@@ -538,9 +545,15 @@ local function levelOf(owner, sl)
 	end
 end
 
+local shownRecipe  -- the recipe the detail pane last drew
+
 local function refreshDetail()
 	local d = detail
 	local id = selectedRecipe
+	if id ~= shownRecipe then
+		shownRecipe = id
+		d.scroll:SetVerticalScroll(0)
+	end
 	local shown = id ~= nil
 	for _, k in ipairs({ "icon", "req", "reagentsTitle", "craftersTitle" }) do
 		d[k]:SetShown(shown)
@@ -555,6 +568,7 @@ local function refreshDetail()
 	if not shown then
 		d.name:SetText(L.PICK)
 		d.name:SetTextColor(0.6, 0.6, 0.6)
+		d:SetHeight(40)
 		return
 	end
 	local data = recipeData(id)
@@ -597,7 +611,12 @@ local function refreshDetail()
 		if oa ~= ob then return oa end
 		return a < b
 	end)
+	-- Height of what is drawn, for the scroll range: icon, profession,
+	-- reagents, then the crafters' title; more is added below.
+	local used = 36 + 6 + 12 + 10 + 14 + 4 + n * 22 + 12 + 14 + 4
+	local extra = 0
 	if #sorted == 0 then
+		extra = 17
 		local b = d.crafters[1]
 		b.owner = nil
 		b.text:SetText(L.NOBODY)
@@ -623,19 +642,21 @@ local function refreshDetail()
 			d.where:SetText(table.concat(lines, "\n"))
 			d.whereTitle:Show()
 			d.where:Show()
+			extra = extra + 12 + 14 + 4 + 20 + 12 + 14 + 4 + (d.where:GetStringHeight() or 0)
 		end
 	end
 	-- Rows that fit under the reagents (the window is shorter on the guild frame).
-	local used = 36 + 6 + 12 + 10 + 14 + 4 + n * 22 + 12 + 14 + 4 + 16
-	local fit = math.max(1, math.min(#d.crafters, math.floor((d:GetHeight() - used) / 17)))
+	local fit = math.max(1, math.min(#d.crafters, math.floor((d.scroll:GetHeight() - used - 16) / 17)))
 	for i, owner in ipairs(sorted) do
 		local b = i <= fit and d.crafters[i]
 		if not b then
 			d.more:SetText(L.MORE:format(#sorted - fit))
 			d.more:SetPoint("TOPLEFT", d.crafters[fit], "BOTTOMLEFT", 0, -2)
 			d.more:Show()
+			extra = extra + 16
 			break
 		end
+		extra = extra + 17
 		b.owner = owner
 		local lvl = levelOf(owner, sl)
 		b.text:SetText(owner .. (lvl and ("  (" .. lvl .. ")") or ""))
@@ -643,6 +664,7 @@ local function refreshDetail()
 		b.mail:SetShown(owner ~= ns.me)
 		b:Show()
 	end
+	d:SetHeight(used + extra + 8)
 end
 
 ---------------------------------------------------------------- recipe list
@@ -1086,6 +1108,7 @@ local function build()
 	rows = {}
 
 	detail = buildDetail(frame)
+	UI.detail = detail
 
 	frame:SetScript("OnShow", function()
 		ns.RequestRoster()

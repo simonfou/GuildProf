@@ -55,6 +55,12 @@ function Widget:GetWidth() return self._w end
 function Widget:GetHeight() return self._h end
 function Widget:SetText(t) self._text = t end
 function Widget:GetText() return self._text end
+function Widget:GetStringHeight()
+	local _, breaks = tostring(self._text):gsub("\n", "")
+	return (breaks + 1) * 12
+end
+function Widget:SetVerticalScroll(v) self._scrollY = v end
+function Widget:GetVerticalScroll() return self._scrollY or 0 end
 function Widget:SetChecked(v) self._checked = v end
 function Widget:GetChecked() return self._checked end
 function Widget:CreateTexture() return newWidget("Texture") end
@@ -625,6 +631,15 @@ ok, err = pcall(function()
 	check(wenna and kireena and wenna < kireena, "own side's vendor first, zones from the client: " .. text)
 	check(text:find("(Alliance, limited stock)", 1, true), "side and limited stock noted")
 	check(text:find(ns.UI.L.WHERE_CLASSIC, 1, true), "the origin of the data is said")
+	-- The pane is as tall as what it draws, and another recipe starts at its top.
+	local pane = ns.UI.detail
+	local _, breaks = text:gsub("\n", "")
+	check(pane:GetHeight() >= 36 + 3 * 22 + (breaks + 1) * 12 + 100, "the pane is tall enough for its lines: " .. tostring(pane:GetHeight()))
+	pane.scroll:SetVerticalScroll(80)
+	ns.UI.Refresh()
+	check(pane.scroll:GetVerticalScroll() == 80, "a redraw of the same recipe keeps the scroll position")
+	list[1]:Click("LeftButton")
+	check(pane.scroll:GetVerticalScroll() == 0, "another recipe starts at the top")
 	-- A known recipe shows no recipe item.
 	for _, r in ipairs(rows()) do
 		if r:IsShown() and r.entry.kind == "category" and r.entry.text:sub(1, 1) == "+" then r:Click("LeftButton") end
