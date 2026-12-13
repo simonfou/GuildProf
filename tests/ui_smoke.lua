@@ -529,6 +529,97 @@ ok, err = pcall(function()
 end)
 check(ok, "reagent name load: " .. tostring(err))
 
+-- Recipes no member knows: a folded section at the bottom of the list,
+-- only recipes an item teaches, in the list's order; the detail names the
+-- item and links it. Hidden under a member's filter.
+ok, err = pcall(function()
+	local C, items, greyAt = ns.Codec, ns.RecipeItems, ns.RecipeGreyAt
+	check(items[18455] == 14510 and ns.Recipes[18455][1] == 197, "18455 is a Tailoring recipe taught by item 14510")
+	check(items[2963] == nil, "a trainer recipe has no recipe item")
+	ns.Store.Put("Finn Bags", 1800000900, C.EncodeProfs({
+		[197] = { level = 300, max = 300, ids = C.EncodeIDs({ 18455 }) },
+	}))
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == 197 then w:Click() end
+	end
+	local function section()
+		local header, list, last = nil, {}, nil
+		for _, r in ipairs(rows()) do
+			local e = r:IsShown() and r.entry
+			if e and e.kind == "header" and e.key == "unknown" then
+				header = r
+			elseif e and e.kind == "recipe" and e.unknown then
+				list[#list + 1] = r
+			end
+			if e then last = e end
+		end
+		return header, list, last
+	end
+	local header, list, last = section()
+	check(header ~= nil, "the section header is listed")
+	check(#list == 0 and last == header.entry, "folded at first, at the bottom of the list")
+	header._scripts.OnEnter(header)
+	header:Click("LeftButton")
+	header, list = section()
+	local n = tonumber(header.entry.text:match("%((%d+)%)"))
+	check(n == #list and n > 100, "unfolded: every unknown recipe listed (" .. tostring(n) .. ", " .. #list .. " rows)")
+	for i, r in ipairs(list) do
+		local e = r.entry
+		check(items[e.id] ~= nil and ns.Recipes[e.id][1] == 197, "an item teaches " .. e.id .. ", a Tailoring recipe")
+		check(#ns.Index.Crafters(e.id) == 0 and e.id ~= 18455, "nobody knows " .. e.id)
+		check(r.count:GetText() == "", "no crafter count on an unknown recipe")
+		if i > 1 then
+			local p = list[i - 1].entry
+			local gp, ge = greyAt[p.id] or 0, greyAt[e.id] or 0
+			check(gp > ge or (gp == ge and p.name <= e.name), "order " .. p.id .. " before " .. e.id)
+		end
+	end
+	-- The detail of an unknown recipe names its item; shift-click links it.
+	local pick = list[1]
+	pick:Click("LeftButton")
+	local taught
+	for _, w in ipairs(created) do
+		if rawget(w, "item") and not rawget(w, "check") and w:IsShown() then taught = w end
+	end
+	check(taught ~= nil and taught.item == items[pick.entry.id], "the detail shows the recipe item")
+	local realInfo, realMod, realHandle = C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick
+	local linked
+	C_Item.GetItemInfo = function(id) return "Item " .. id, "|Hitem:" .. id .. "|h[Item " .. id .. "]|h" end
+	IsModifiedClick = function(what) return what == "CHATLINK" end
+	HandleModifiedItemClick = function(link) linked = link return true end
+	taught._scripts.OnEnter(taught)
+	taught:Click("LeftButton")
+	C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick = realInfo, realMod, realHandle
+	check(linked ~= nil and linked:find("item:" .. taught.item, 1, true), "shift-click links the recipe item: " .. tostring(linked))
+	-- A known recipe shows no recipe item.
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "category" and r.entry.text:sub(1, 1) == "+" then r:Click("LeftButton") end
+	end
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "recipe" and r.entry.id == 18455 then r:Click("LeftButton") break end
+	end
+	check(not taught:IsShown(), "no recipe item under a known recipe")
+	-- A member's filter hides the section; clearing it brings it back.
+	for _, r in ipairs(rows()) do
+		local e = r:IsShown() and r.entry
+		if e and e.kind == "header" and e.key == "members" and e.text:sub(1, 1) == "+" then r:Click("LeftButton") end
+	end
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "member" and r.entry.m.owner == "Finn Bags" then r:Click("LeftButton") break end
+	end
+	check(section() == nil, "hidden under a member's filter")
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "member" and r.entry.m.owner == "Finn Bags" then r:Click("LeftButton") break end
+	end
+	header = section()
+	check(header ~= nil, "back when the filter is cleared")
+	header:Click("LeftButton")
+	header, list = section()
+	check(#list == 0, "folded again")
+end)
+check(ok, "unknown recipes: " .. tostring(err))
+ns.Store.Remove("Finn Bags")
+
 -- Work order: reagent boxes follow the bags; the mail icon fills the Send
 -- Mail tab, attaches whole stacks at once and a split once it lands.
 ok, err = pcall(function()

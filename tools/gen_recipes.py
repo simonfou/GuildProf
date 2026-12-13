@@ -4,15 +4,21 @@
 Usage: python3 -I tools/gen_recipes.py <csv_dir> <build> > GuildProf/Data/Recipes.lua
 
 <csv_dir> holds SkillLine, SkillLineAbility, SpellEffect, SpellReagents,
-TradeSkillCategory (https://wago.tools/db2/<Table>/csv?build=<build>). A
-recipe is a SkillLineAbility row of a profession skill line whose spell
-has a SpellReagents row; its category is that row's TradeSkillCategoryID.
+TradeSkillCategory, ItemEffect, ItemXItemEffect, ItemSparse
+(https://wago.tools/db2/<Table>/csv?build=<build>). A recipe is a
+SkillLineAbility row of a profession skill line whose spell has a
+SpellReagents row; its category is that row's TradeSkillCategoryID. Its
+recipe item is an item whose learn effect names the spell.
 """
 import csv
 import sys
 
 PROFESSIONS = [164, 165, 171, 182, 185, 186, 197, 202, 333, 129, 356, 393]
 CREATE_ITEM = "24"
+# ItemEffect.TriggerType of an item that teaches its spell.
+ON_LEARN = "6"
+# Leftover items the game does not hand out.
+JUNK_NAMES = ("OLD", "UNUSED", "DEPRECATED", "TEST")
 # Categories outside a profession's own tree (e.g. "SEASON OF DISCOVERY")
 # sort after the profession's categories.
 LOOSE = 100000
@@ -31,6 +37,25 @@ def category_order(cats, cid):
     c = cats[cid]
     order = int(c["OrderIndex"])
     return order if c["ParentTradeSkillCategoryID"] in cats else LOOSE + order
+
+
+def recipe_items(d, spells):
+    """spell -> item that teaches it: an item with a name, the lowest ID
+    when several teach the same spell."""
+    names = {r["ID"]: r["Display_lang"] for r in rows(d, "ItemSparse")}
+    effects = {r["ID"]: r["SpellID"] for r in rows(d, "ItemEffect") if r["TriggerType"] == ON_LEARN}
+    found = {}
+    for x in rows(d, "ItemXItemEffect"):
+        spell = effects.get(x["ItemEffectID"])
+        name = names.get(x["ItemID"])
+        if spell is None or int(spell) not in spells or not name:
+            continue
+        if any(word in name.split() for word in JUNK_NAMES):
+            continue
+        item = int(x["ItemID"])
+        if item < found.get(int(spell), item + 1):
+            found[int(spell)] = item
+    return found
 
 
 def main():
@@ -89,8 +114,15 @@ def main():
     out.write("ns.RecipeGreyAt = {\n")
     for spell in sorted(grey):
         out.write(f"\t[{spell}] = {grey[spell]},\n")
+    out.write("}\n\n")
+    items = recipe_items(d, recipes)
+    out.write("-- [recipeSpellID] = item that teaches the recipe (pattern, plans,\n")
+    out.write("-- formula...). Absent: taught by a trainer, or no such item.\n")
+    out.write("ns.RecipeItems = {\n")
+    for spell in sorted(items):
+        out.write(f"\t[{spell}] = {items[spell]},\n")
     out.write("}\n")
-    print(f"{len(recipes)} recipes, {len(by_category)} categories", file=sys.stderr)
+    print(f"{len(recipes)} recipes, {len(by_category)} categories, {len(items)} recipe items", file=sys.stderr)
 
 
 if __name__ == "__main__":

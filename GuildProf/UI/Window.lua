@@ -32,6 +32,9 @@ local L = {
 	NO_GUILD = "Not in a guild",
 	CRAFTER_HINT = "Click to whisper",
 	LINK_HINT = "Shift-click: link in chat, or search the auction house",
+	UNKNOWN_HEADER = "Not known in the guild (%s)",
+	UNKNOWN_HINT = "Recipes taught by an item that no member has learned. Click to fold or unfold",
+	TAUGHT_BY = "Taught by",
 	SYNC = "Sync now",
 	SYNC_HINT = "Rescan own professions and ask the guild for updates",
 	MEMBERS = "%s members shared",
@@ -95,6 +98,7 @@ local selectedProf, selectedRecipe
 local filterOwner     -- show only this member's recipes
 local folded = {}     -- skillLine -> true when its member section is folded
 local catFolded = {}  -- categoryID -> true when its recipes are folded
+local unknownOpen     -- true while the "not known in the guild" section is unfolded
 local docked          -- true while the window sits on the guild frame
 local guildTab
 local linkBox
@@ -338,6 +342,32 @@ local function buildDetail(parent)
 		d.crafters[i] = b
 	end
 	d.more = d:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+
+	-- The item that teaches a recipe nobody knows.
+	d.taughtTitle = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	d.taughtTitle:SetText(L.TAUGHT_BY)
+	local t = CreateFrame("Button", nil, d)
+	t:SetSize(240, 20)
+	t:SetPoint("TOPLEFT", d.taughtTitle, "BOTTOMLEFT", 0, -4)
+	t.tex = t:CreateTexture(nil, "ARTWORK")
+	t.tex:SetSize(18, 18)
+	t.tex:SetPoint("LEFT")
+	t.text = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	t.text:SetPoint("LEFT", t.tex, "RIGHT", 6, 0)
+	t.text:SetPoint("RIGHT")
+	t.text:SetJustifyH("LEFT")
+	t:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	t:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(self.item)
+		GameTooltip:AddLine(L.LINK_HINT, 0.6, 0.6, 0.6, true)
+		GameTooltip:Show()
+	end)
+	t:SetScript("OnLeave", GameTooltip_Hide)
+	t:SetScript("OnClick", function(self)
+		if self.item then linkItem(self.item) end
+	end)
+	d.taught = t
 	return d
 end
 
@@ -359,6 +389,8 @@ local function refreshDetail()
 	for _, b in ipairs(d.reagents) do b:Hide() end
 	for _, b in ipairs(d.crafters) do b:Hide() end
 	d.more:Hide()
+	d.taughtTitle:Hide()
+	d.taught:Hide()
 	if not shown then
 		d.name:SetText(L.PICK)
 		d.name:SetTextColor(0.6, 0.6, 0.6)
@@ -411,6 +443,17 @@ local function refreshDetail()
 		b.text:SetTextColor(0.55, 0.55, 0.55)
 		b.mail:Hide()
 		b:Show()
+		local item = ns.RecipeItems and ns.RecipeItems[id]
+		if item then
+			d.taughtTitle:ClearAllPoints()
+			d.taughtTitle:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -12)
+			d.taught.item = item
+			d.taught.tex:SetTexture(C_Item.GetItemIconByID(item) or 134400)
+			d.taught.text:SetText(itemName(item) or "...")
+			d.taught.text:SetTextColor(qualityColor(item))
+			d.taughtTitle:Show()
+			d.taught:Show()
+		end
 	end
 	-- Rows that fit under the reagents (the window is shorter on the guild frame).
 	local used = 36 + 6 + 12 + 10 + 14 + 4 + n * 22 + 12 + 14 + 4 + 16
@@ -470,6 +513,44 @@ local function filteredRecipes()
 	-- The profession window's order: highest skill first, by the level at
 	-- which a recipe turns grey (its required skill is 1 in the data for
 	-- nearly every recipe). Unknown levels come last.
+	table.sort(list, function(a, b)
+		if a.grey ~= b.grey then return a.grey > b.grey end
+		return a.name < b.name
+	end)
+	return list
+end
+
+-- skillLine -> recipes taught by an item, from the generated data.
+local taughtByItem
+local function itemRecipes(sl)
+	if not taughtByItem then
+		taughtByItem = {}
+		for id in pairs(ns.RecipeItems or {}) do
+			local data = recipeData(id)
+			if data then
+				local l = taughtByItem[data[1]] or {}
+				l[#l + 1] = id
+				taughtByItem[data[1]] = l
+			end
+		end
+	end
+	return taughtByItem[sl] or {}
+end
+
+-- Recipes of the selected profession that an item teaches and no member
+-- knows, in the list's order.
+local function unknownRecipes()
+	local list = {}
+	local greyAt = ns.RecipeGreyAt or {}
+	local needle = search and search:GetText():lower() or ""
+	for _, id in ipairs(itemRecipes(selectedProf)) do
+		if #Index.Crafters(id) == 0 then
+			local name = recipeName(id)
+			if matches(id, name, needle) then
+				list[#list + 1] = { id = id, name = name, grey = greyAt[id] or 0, unknown = true }
+			end
+		end
+	end
 	table.sort(list, function(a, b)
 		if a.grey ~= b.grey then return a.grey > b.grey end
 		return a.name < b.name
@@ -551,6 +632,21 @@ local function entries()
 			end
 		end
 	end
+	-- Last: what the guild cannot craft yet. Not under a member's filter.
+	if not filterOwner then
+		local unknown = unknownRecipes()
+		if #unknown > 0 then
+			local open = unknownOpen or searching
+			list[#list + 1] = { kind = "header", key = "unknown",
+				text = (open and "- " or "+ ") .. L.UNKNOWN_HEADER:format(#unknown) }
+			if open then
+				for _, e in ipairs(unknown) do
+					e.kind = "recipe"
+					list[#list + 1] = e
+				end
+			end
+		end
+	end
 	return list
 end
 
@@ -580,6 +676,10 @@ local function rowEnter(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(e.text)
 		GameTooltip:AddLine(L.UPDATE_HINT:format(tostring(ns.Version.mine)), 1, 1, 1, true)
+		GameTooltip:Show()
+	elseif e.kind == "header" and e.key == "unknown" then
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(L.UNKNOWN_HINT, 1, 0.82, 0, 1, true)
 		GameTooltip:Show()
 	elseif e.kind == "header" and (e.key == "members" or filterOwner) then
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -611,6 +711,8 @@ local function rowClick(self, button)
 	elseif e.kind == "header" then
 		if e.key == "members" then
 			folded[selectedProf] = not folded[selectedProf] or nil
+		elseif e.key == "unknown" then
+			unknownOpen = not unknownOpen or nil
 		else
 			filterOwner = nil
 		end
@@ -696,7 +798,7 @@ local function refreshList()
 			r.text:SetFontObject("GameFontNormalSmall")
 			r.icon:SetTexture(recipeIcon(e.id))
 			r.text:SetTextColor(qualityColor(itemOf(e.id)))
-			r.count:SetText(#Index.Crafters(e.id))
+			r.count:SetText(e.unknown and "" or #Index.Crafters(e.id))
 			r.sel:SetShown(e.id == selectedRecipe)
 		end
 		r:Show()
