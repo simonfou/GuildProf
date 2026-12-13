@@ -73,7 +73,7 @@ function Demo.Toggle()
 	local function K(k) return pick(known, k, PICKS) end
 	local function U(k) return pick(unknown, k, PICKS) end
 	local own = {}
-	for id in pairs(ns.db.wish or {}) do own[#own + 1] = id end
+	for id in pairs(ns.Wishes.Mine()) do own[#own + 1] = id end
 	table.sort(own)
 	local shared = U(6) or K(6)
 	-- One recipe wanted by two members, one the player wants too, known and

@@ -42,17 +42,9 @@ Merchant.L = {
 	WISHED = "%s sells %s, on your wishlist.",
 }
 
--- recipe item -> its recipe
-local recipeOf
 local function wished(main)
-	if not recipeOf then
-		recipeOf = {}
-		for id, item in pairs(ns.RecipeItems or {}) do
-			recipeOf[item] = id
-		end
-	end
-	local wish = ns.db and ns.db.wish
-	return wish and wish[recipeOf[main]] or false
+	local id = ns.Wishes.RecipeOfItem(main)
+	return id ~= nil and ns.Wishes.Has(id)
 end
 
 local told = {}  -- "npcID:itemID" -> true once announced

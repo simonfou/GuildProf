@@ -44,6 +44,7 @@ local L = {
 	WISH_EMPTY = "Nothing yet: click the star of a recipe to add it.",
 	WISH_ADD = "Add to your wishlist",
 	WISH_REMOVE = "Remove from your wishlist",
+	WISH_HINT = "Recipes you want to learn. Guild members see your list.",
 	WHERE = "Where to find it",
 	WHERE_CLASSIC = "From Classic data: it may differ on this realm.",
 	WHERE_UNKNOWN = "Not known yet.",
@@ -362,32 +363,10 @@ local function colorOwner(fs, owner)
 	end
 end
 
--- Who has a recipe on a wishlist: the player first (own = true), then
--- the other members, by name.
+-- Who has a recipe on a wishlist: whether the player does, then the
+-- other members, by name.
 local function wantedBy(id)
-	local own = ns.db and ns.db.wish and ns.db.wish[id] and true or false
-	local others = {}
-	for _, owner in ipairs(ns.Wish.Wanters(id)) do
-		if owner ~= ns.me then
-			others[#others + 1] = owner
-		end
-	end
-	return own, others
-end
-
--- Every recipe on a wishlist, the player's or another member's, as a set.
-local function wishedIDs()
-	local set = {}
-	for id in pairs(ns.db and ns.db.wish or {}) do set[id] = true end
-	for id, owners in pairs(ns.Wish.All()) do
-		for _, owner in ipairs(owners) do
-			if owner ~= ns.me then
-				set[id] = true
-				break
-			end
-		end
-	end
-	return set
+	return ns.Wishes.WantedBy(id)
 end
 
 ---------------------------------------------------------------- detail pane
@@ -866,13 +845,13 @@ local function categories(recipes)
 end
 
 -- Wished recipes of one profession, in the list's order: the player's own
--- (marked with the star, saved with the account), or with `everyone` the
--- other members' too, each entry then naming who wants it.
+-- (marked with the star), or with `everyone` the other members' too, each
+-- entry then naming who wants it.
 local function wishedRecipes(sl, everyone)
 	local list = {}
 	local greyAt = ns.RecipeGreyAt or {}
 	local needle = search and search:GetText():lower() or ""
-	for id in pairs(everyone and wishedIDs() or ns.db and ns.db.wish or {}) do
+	for id in pairs(everyone and ns.Wish.All() or ns.Wishes.Mine()) do
 		local data = recipeData(id)
 		if data and data[1] == sl then
 			local name = recipeName(id)
@@ -894,8 +873,7 @@ local function wishedRecipes(sl, everyone)
 end
 
 function UI.ToggleWish(id)
-	ns.db.wish = ns.db.wish or {}
-	ns.db.wish[id] = not ns.db.wish[id] or nil
+	ns.Wishes.Toggle(id)
 	UI.Refresh()
 end
 
@@ -1106,9 +1084,10 @@ local function getRow(i)
 		if r.entry and r.entry.kind == "recipe" then UI.ToggleWish(r.entry.id) end
 	end)
 	r.star:SetScript("OnEnter", function(self)
-		local on = r.entry and ns.db.wish and ns.db.wish[r.entry.id]
+		local on = r.entry and ns.Wishes.Has(r.entry.id)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(on and L.WISH_REMOVE or L.WISH_ADD)
+		GameTooltip:AddLine(L.WISH_HINT, 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	r.star:SetScript("OnLeave", GameTooltip_Hide)
@@ -1137,7 +1116,8 @@ local function refreshList()
 		local r = getRow(i)
 		r.entry = e
 		r.icon:SetShown(e.kind == "recipe")
-		r.star:SetShown(e.kind == "recipe")
+		-- The star: on recipes the character has yet to learn.
+		r.star:SetShown(e.kind == "recipe" and (ns.Wishes.Has(e.id) or not ns.Wishes.Knows(e.id)))
 		r.count:SetPoint("RIGHT", e.kind == "recipe" and -20 or -4, 0)
 		r.sel:Hide()
 		r.band:SetShown(e.kind == "category")
@@ -1184,7 +1164,7 @@ local function refreshList()
 				r.count:SetText(e.unknown and ("|cffaaaaaa" .. sourceTag(ns.RecipeItems[e.id]) .. "|r")
 					or #Index.Crafters(e.id))
 			end
-			r.star.tex:SetAtlas(ns.db.wish and ns.db.wish[e.id] and "auctionhouse-icon-favorite"
+			r.star.tex:SetAtlas(ns.Wishes.Has(e.id) and "auctionhouse-icon-favorite"
 				or "auctionhouse-icon-favorite-off")
 			r.sel:SetShown(e.id == selectedRecipe)
 		end
@@ -1215,7 +1195,7 @@ local function refreshProfessions()
 		local n, name
 		if b.sl == WISH then
 			n, name = 0, L.WISH_TAB
-			for _ in pairs(wishedIDs()) do n = n + 1 end
+			for _ in pairs(ns.Wish.All()) do n = n + 1 end
 		else
 			n, name = #Index.Members(b.sl), ns.ProfName(b.sl)
 		end

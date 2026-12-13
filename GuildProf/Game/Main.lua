@@ -67,6 +67,10 @@ end
 
 function ns.OnRecordChanged(owner)
 	ns.Debug("record", owner)
+	-- A recipe the character just learned leaves its wishlist.
+	if owner ~= nil and owner == ns.me then
+		ns.Wishes.Prune()
+	end
 	ns.UI.RefreshSoon()
 end
 
@@ -264,6 +268,7 @@ local function merchant()
 end
 handlers.MERCHANT_SHOW = merchant
 handlers.MERCHANT_UPDATE = merchant
+handlers.START_LOOT_ROLL = function(rollID) ns.Wishes.OnRoll(rollID) end
 -- Reagent counts and work-order boxes follow the bags.
 handlers.BAG_UPDATE_DELAYED = function() ns.UI.OnBagsChanged() end
 
