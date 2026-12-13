@@ -61,6 +61,7 @@ function Widget:GetStringHeight()
 end
 function Widget:SetVerticalScroll(v) self._scrollY = v end
 function Widget:GetVerticalScroll() return self._scrollY or 0 end
+function Widget:SetPoint(...) self._point = { ... } end
 function Widget:SetChecked(v) self._checked = v end
 function Widget:GetChecked() return self._checked end
 function Widget:CreateTexture() return newWidget("Texture") end
@@ -855,6 +856,33 @@ ok, err = pcall(function()
 	ns.db.wish, ns.db.seen = nil, nil
 end)
 check(ok, "wishlist: " .. tostring(err))
+
+-- The left column fits the window: on the guild frame the window is
+-- shorter, and its entries move closer instead of running into the member
+-- counts and the sync button below them.
+ok, err = pcall(function()
+	local entries = {}
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") then entries[#entries + 1] = w end
+	end
+	check(#entries == 13 and entries[1].sl == "wish", "13 entries, the wishlist first")
+	local function bottom()
+		local last = entries[#entries]
+		return -last._point[3] + last:GetHeight()
+	end
+	for _, height in ipairs({ 500, 430, 400 }) do
+		GuildProfFrame:SetHeight(height)
+		ns.UI.Refresh()
+		check(bottom() <= height - 74, ("height %d: the last entry ends at %d"):format(height, bottom()))
+		for i = 2, #entries do
+			check(-entries[i]._point[3] >= -entries[i - 1]._point[3] + entries[i - 1]:GetHeight(), "entries do not overlap")
+		end
+	end
+	GuildProfFrame:SetHeight(500)
+	ns.UI.Refresh()
+	check(entries[2]._point[3] - entries[3]._point[3] == 26, "full spacing in the tall window")
+end)
+check(ok, "column: " .. tostring(err))
 ns.Store.Remove("Finn Bags")
 
 -- Work order: reagent boxes follow the bags; the mail icon fills the Send

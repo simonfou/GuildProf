@@ -1110,8 +1110,20 @@ end
 
 ---------------------------------------------------------------- professions
 
+-- Room the left column keeps free: the title above its entries, the
+-- member counts and the sync button below them.
+local COLUMN_TOP, COLUMN_BOTTOM, COLUMN_GAP = 32, 74, 8
+
 local function refreshProfessions()
-	for _, b in ipairs(profButtons) do
+	-- The entries share the column's height: the window is shorter on the
+	-- guild frame than on its own.
+	local gaps = 2 * COLUMN_GAP
+	local step = math.floor((frame:GetHeight() - COLUMN_TOP - COLUMN_BOTTOM - gaps) / #profButtons)
+	step = math.max(16, math.min(26, step))
+	for i, b in ipairs(profButtons) do
+		local gap = (i > 1 and COLUMN_GAP or 0) + (i > 1 + #ns.CRAFTING and COLUMN_GAP or 0)
+		b:SetHeight(step - 2)
+		b:SetPoint("TOPLEFT", 12, -COLUMN_TOP - (i - 1) * step - gap)
 		local n, name
 		if b.sl == WISH then
 			n, name = 0, L.WISH_TAB
@@ -1152,15 +1164,13 @@ local function build()
 
 	profButtons = {}
 	-- The wishlist first, then the crafting and the gathering professions,
-	-- a small gap between the three.
+	-- a small gap between the three; refreshProfessions places them.
 	local order = { WISH }
 	for _, sl in ipairs(ns.CRAFTING) do order[#order + 1] = sl end
 	for _, sl in ipairs(ns.GATHERING) do order[#order + 1] = sl end
 	for i, sl in ipairs(order) do
 		local b = CreateFrame("Button", nil, frame)
-		b:SetSize(160, 24)
-		local gap = (i > 1 and 8 or 0) + (i > 1 + #ns.CRAFTING and 8 or 0)
-		b:SetPoint("TOPLEFT", 12, -32 - (i - 1) * 26 - gap)
+		b:SetWidth(160)
 		b.sl = sl
 		b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 		b.sel = b:CreateTexture(nil, "BACKGROUND")
