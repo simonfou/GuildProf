@@ -35,6 +35,22 @@ local L = {
 	UNKNOWN_HEADER = "Not known in the guild (%s)",
 	UNKNOWN_HINT = "Recipes taught by an item that no member has learned. Click to fold or unfold",
 	TAUGHT_BY = "Taught by",
+	WHERE = "Where to find it",
+	WHERE_CLASSIC = "From Classic data: it may differ on this realm.",
+	WHERE_UNKNOWN = "Not known yet.",
+	SOLD_BY = "Sold by %s",
+	DROPPED_BY = "Dropped by %s",
+	WORLD_DROP = "World drop, creatures level %s to %s",
+	QUEST = "Quest: %s",
+	FOUND_IN = "Found in %s",
+	MORE_VENDORS = "+%s more vendors",
+	MORE_CREATURES = "+%s more creatures",
+	LIMITED = "limited stock",
+	TAG_VENDOR = "Vendor",
+	TAG_DROP = "Drop",
+	TAG_WORLD = "World drop",
+	TAG_QUEST = "Quest",
+	TAG_CHEST = "Chest",
 	SYNC = "Sync now",
 	SYNC_HINT = "Rescan own professions and ask the guild for updates",
 	MEMBERS = "%s members shared",
@@ -185,6 +201,108 @@ local function linkRecipe(id)
 		link = C_Spell.GetSpellLink(id)
 	end
 	return link and HandleModifiedItemClick and HandleModifiedItemClick(link)
+end
+
+-- Where a recipe item comes from, from the generated data.
+local CONTINENT_MAP = { [0] = 1415, [1] = 1414 }  -- world map -> its continent's UI map
+local zoneNames = {}
+
+-- A place is an instance name or a world point { continent, x, y }: the
+-- client names the zone under the point, in its own language.
+local function placeName(place)
+	if type(place) == "string" then
+		return place
+	end
+	if type(place) ~= "table" then
+		return nil
+	end
+	local key = place[1] .. ":" .. place[2] .. ":" .. place[3]
+	if zoneNames[key] == nil then
+		zoneNames[key] = false
+		local map = CONTINENT_MAP[place[1]]
+		if map and C_Map and C_Map.GetMapPosFromWorldPos and C_Map.GetMapInfoAtPosition and CreateVector2D then
+			local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, place[1], CreateVector2D(place[2], place[3]), map)
+			local info = ok and pos and C_Map.GetMapInfoAtPosition(map, pos.x, pos.y)
+			if info and info.name then
+				zoneNames[key] = info.name
+			end
+		end
+	end
+	return zoneNames[key] or nil
+end
+
+local SHOWN_VENDORS, SHOWN_CREATURES = 4, 3
+
+local function sourceLines(item)
+	local lines = {}
+	local src = ns.RecipeSources and ns.RecipeSources[item]
+	if not src then
+		return lines
+	end
+	if src.v then
+		local group = UnitFactionGroup and UnitFactionGroup("player")
+		local mine = group == "Alliance" and "A" or group == "Horde" and "H" or nil
+		-- The player's own side and neutral vendors first.
+		local list = {}
+		for _, v in ipairs(src.v) do
+			if not v[4] or not mine or v[4] == mine then list[#list + 1] = v end
+		end
+		for _, v in ipairs(src.v) do
+			if v[4] and mine and v[4] ~= mine then list[#list + 1] = v end
+		end
+		for i, v in ipairs(list) do
+			if i > SHOWN_VENDORS then
+				lines[#lines + 1] = L.MORE_VENDORS:format(#list - SHOWN_VENDORS)
+				break
+			end
+			local notes = {}
+			if v[4] then
+				notes[#notes + 1] = v[4] == "A" and (FACTION_ALLIANCE or "Alliance") or (FACTION_HORDE or "Horde")
+			end
+			if v[5] then
+				notes[#notes + 1] = L.LIMITED
+			end
+			local zone = placeName(v[3])
+			local text = L.SOLD_BY:format(v[2]) .. (zone and (", " .. zone) or "")
+				.. (#notes > 0 and (" (" .. table.concat(notes, ", ") .. ")") or "")
+			if v[4] and mine and v[4] ~= mine then
+				text = "|cff808080" .. text .. "|r"
+			end
+			lines[#lines + 1] = text
+		end
+	end
+	if src.d then
+		local names = {}
+		for i = 1, math.min(#src.d, SHOWN_CREATURES) do
+			local c = src.d[i]
+			local zone = placeName(c[3])
+			names[#names + 1] = c[2] .. (zone and (" (" .. zone .. ")") or "")
+		end
+		lines[#lines + 1] = L.DROPPED_BY:format(table.concat(names, ", "))
+		if (src.n or 0) > #names then
+			lines[#lines + 1] = L.MORE_CREATURES:format(src.n - #names)
+		end
+	end
+	if src.w then
+		lines[#lines + 1] = L.WORLD_DROP:format(src.w[1], src.w[2])
+	end
+	for i = 1, math.min(src.q and #src.q or 0, 2) do
+		lines[#lines + 1] = L.QUEST:format(src.q[i])
+	end
+	if src.o then
+		lines[#lines + 1] = L.FOUND_IN:format(table.concat(src.o, ", "))
+	end
+	return lines
+end
+
+-- One word for a list row: the easiest way to get the item.
+local function sourceTag(item)
+	local src = ns.RecipeSources and ns.RecipeSources[item]
+	if not src then
+		return ""
+	end
+	return src.v and L.TAG_VENDOR or src.d and L.TAG_DROP or src.q and L.TAG_QUEST
+		or src.w and L.TAG_WORLD or src.o and L.TAG_CHEST or ""
 end
 
 local function colorOwner(fs, owner)
@@ -368,6 +486,16 @@ local function buildDetail(parent)
 		if self.item then linkItem(self.item) end
 	end)
 	d.taught = t
+	d.whereTitle = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	d.whereTitle:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -12)
+	d.whereTitle:SetText(L.WHERE)
+	d.where = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	d.where:SetPoint("TOPLEFT", d.whereTitle, "BOTTOMLEFT", 0, -4)
+	d.where:SetWidth(240)
+	d.where:SetJustifyH("LEFT")
+	d.where:SetJustifyV("TOP")
+	d.where:SetWordWrap(true)
+	d.where:SetSpacing(3)
 	return d
 end
 
@@ -391,6 +519,8 @@ local function refreshDetail()
 	d.more:Hide()
 	d.taughtTitle:Hide()
 	d.taught:Hide()
+	d.whereTitle:Hide()
+	d.where:Hide()
 	if not shown then
 		d.name:SetText(L.PICK)
 		d.name:SetTextColor(0.6, 0.6, 0.6)
@@ -453,6 +583,15 @@ local function refreshDetail()
 			d.taught.text:SetTextColor(qualityColor(item))
 			d.taughtTitle:Show()
 			d.taught:Show()
+			local lines = sourceLines(item)
+			if #lines > 0 then
+				lines[#lines + 1] = "|cff808080" .. L.WHERE_CLASSIC .. "|r"
+			else
+				lines[1] = "|cff808080" .. L.WHERE_UNKNOWN .. "|r"
+			end
+			d.where:SetText(table.concat(lines, "\n"))
+			d.whereTitle:Show()
+			d.where:Show()
 		end
 	end
 	-- Rows that fit under the reagents (the window is shorter on the guild frame).
@@ -798,7 +937,8 @@ local function refreshList()
 			r.text:SetFontObject("GameFontNormalSmall")
 			r.icon:SetTexture(recipeIcon(e.id))
 			r.text:SetTextColor(qualityColor(itemOf(e.id)))
-			r.count:SetText(e.unknown and "" or #Index.Crafters(e.id))
+			r.count:SetText(e.unknown and ("|cffaaaaaa" .. sourceTag(ns.RecipeItems[e.id]) .. "|r")
+				or #Index.Crafters(e.id))
 			r.sel:SetShown(e.id == selectedRecipe)
 		end
 		r:Show()

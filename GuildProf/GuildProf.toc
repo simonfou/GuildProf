@@ -17,6 +17,7 @@ Core\Sync.lua
 Core\Index.lua
 Core\Order.lua
 Data\Recipes.lua
+Data\Sources.lua
 
 # Client side.
 UI\Window.lua

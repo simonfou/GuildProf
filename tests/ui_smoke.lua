@@ -567,7 +567,7 @@ ok, err = pcall(function()
 		local e = r.entry
 		check(items[e.id] ~= nil and ns.Recipes[e.id][1] == 197, "an item teaches " .. e.id .. ", a Tailoring recipe")
 		check(#ns.Index.Crafters(e.id) == 0 and e.id ~= 18455, "nobody knows " .. e.id)
-		check(r.count:GetText() == "", "no crafter count on an unknown recipe")
+		check(not r.count:GetText():find("%d"), "no crafter count on an unknown recipe: " .. r.count:GetText())
 		if i > 1 then
 			local p = list[i - 1].entry
 			local gp, ge = greyAt[p.id] or 0, greyAt[e.id] or 0
@@ -591,6 +591,39 @@ ok, err = pcall(function()
 	taught:Click("LeftButton")
 	C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick = realInfo, realMod, realHandle
 	check(linked ~= nil and linked:find("item:" .. taught.item, 1, true), "shift-click links the recipe item: " .. tostring(linked))
+	-- Where the item comes from: vendors of the player's side first, zones
+	-- named by the client from the world point, the origin of the data said.
+	local sources = ns.RecipeSources
+	check(sources[7114] and sources[7114].v and #sources[7114].v == 2, "item 7114 has two vendors in the data")
+	local where
+	for _, w in ipairs(created) do
+		if w._kind == "FontString" and w._shown and type(w._text) == "string" and w._text:find(ns.UI.L.WHERE_CLASSIC, 1, true) then where = w end
+	end
+	check(where == nil or not where._text:find("Sold by Wenna", 1, true), "another recipe's sources are not shown")
+	local realC, realV, realF = C_Map, CreateVector2D, UnitFactionGroup
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+	C_Map = {
+		GetMapPosFromWorldPos = function(continent, pos, map) return map, { x = pos.x, y = pos.y } end,
+		GetMapInfoAtPosition = function(map, x, y) return { name = "Zone " .. map .. " " .. x } end,
+	}
+	UnitFactionGroup = function() return "Alliance" end
+	local azure
+	for _, r in ipairs(list) do
+		if r.entry.id == 3854 then azure = r end
+	end
+	check(azure ~= nil and items[3854] == 7114, "Azure Silk Gloves (3854, item 7114) is listed")
+	check(azure.count:GetText():find(ns.UI.L.TAG_VENDOR, 1, true), "its row says Vendor: " .. tostring(azure.count:GetText()))
+	azure:Click("LeftButton")
+	local text
+	for _, w in ipairs(created) do
+		if w._kind == "FontString" and w._shown and type(w._text) == "string" and w._text:find("Sold by", 1, true) then text = w._text end
+	end
+	C_Map, CreateVector2D, UnitFactionGroup = realC, realV, realF
+	check(text ~= nil, "the detail says where the item is sold")
+	local wenna, kireena = text:find("Sold by Wenna Silkbeard, Zone 1415 -2859", 1, true), text:find("Sold by Kireena, Zone 1414 -1153", 1, true)
+	check(wenna and kireena and wenna < kireena, "own side's vendor first, zones from the client: " .. text)
+	check(text:find("(Alliance, limited stock)", 1, true), "side and limited stock noted")
+	check(text:find(ns.UI.L.WHERE_CLASSIC, 1, true), "the origin of the data is said")
 	-- A known recipe shows no recipe item.
 	for _, r in ipairs(rows()) do
 		if r:IsShown() and r.entry.kind == "category" and r.entry.text:sub(1, 1) == "+" then r:Click("LeftButton") end
