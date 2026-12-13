@@ -1,6 +1,10 @@
 -- Headless tests: lua-5.1 tests/run.lua (from the project root).
 -- Loads the pure modules once per simulated player, each in its own
 -- environment, on a simulated guild channel with a virtual clock.
+--
+-- OLD_CORE=<dir> adds players running an earlier release next to current
+-- ones: <dir> holds that release's Core files, e.g. from
+--   git archive v1.2.3 GuildProf/Core | tar -x -C <tmp>   (then <tmp>/GuildProf/Core)
 
 local ROOT = "GuildProf/Core/"
 local MODULES = { "Codec", "Store", "Wish", "Roster", "Version", "Comm", "Sync", "Index" }
@@ -30,7 +34,7 @@ end
 local clock = 0
 local timers = {}      -- { at, fn, cancelled }
 local nodes = {}       -- name -> node
-local traffic = { GUILD = 0, WHISPER = 0, bytes = 0 }
+local traffic = { GUILD = 0, WHISPER = 0, bytes = 0, sent = {} } -- sent: bodies per type and channel
 
 local function after(sec, fn)
 	local t = { at = clock + sec, fn = fn }
@@ -61,6 +65,10 @@ local function deliver(from, text, kind, target)
 	traffic.bytes = traffic.bytes + #text
 	assert(#text <= 255, "message over 255 bytes")
 	assert(not text:find("[%z|]"), "forbidden byte in message")
+	local letter = text:match("^[0-9a-z]+%.1%.[0-9a-z]+:(.)")
+	if letter then
+		traffic.sent[letter .. kind] = (traffic.sent[letter .. kind] or 0) + 1
+	end
 	if kind == "GUILD" then
 		local guild = nodes[from].guild
 		for _, n in pairs(nodes) do
@@ -86,7 +94,8 @@ local function deliver(from, text, kind, target)
 	return 0
 end
 
-local function newNode(name)
+-- root, modules: another release's Core files and their load order.
+local function newNode(name, root, modules)
 	local node = { name = name, online = false, db = {}, guild = "TestGuild" }
 	local ns = {}
 	local env = setmetatable({}, { __index = _G })
@@ -116,8 +125,8 @@ local function newNode(name)
 	ns.Debug = function() end
 	ns.OnRecordChanged = function() end
 	ns.Recipes = dataNs.Recipes
-	for _, m in ipairs(MODULES) do
-		local chunk = assert(loadfile(ROOT .. m .. ".lua"))
+	for _, m in ipairs(modules or MODULES) do
+		local chunk = assert(loadfile((root or ROOT) .. m .. ".lua"))
 		setfenv(chunk, env)
 		chunk("GuildProf", ns)
 	end
@@ -133,7 +142,9 @@ local function login(node)
 	node.ns.baseName = node.name:match("^%S+")
 	node.ns.Store.Bind(node.db, node.guild)
 	node.ns.Version.Bind(node.db, node.guild)
-	node.ns.Wish.Bind(node.db, node.guild)
+	if node.ns.Wish then
+		node.ns.Wish.Bind(node.db, node.guild)
+	end
 	node.ns.Sync.heard = {} -- a new session
 	after(1, function() node.ns.Sync.Hello() end)
 end
@@ -205,7 +216,7 @@ end
 ---------------------------------------------------------------- sync tests
 
 local function reset(t)
-	traffic.GUILD, traffic.WHISPER, traffic.bytes = 0, 0, 0
+	traffic.GUILD, traffic.WHISPER, traffic.bytes, traffic.sent = 0, 0, 0, {}
 	return t
 end
 
@@ -234,15 +245,15 @@ check(converged == 20, "staggered logins: all 20 hold the same table (" .. conve
 check(#nodes[names[1]].ns.Store.Owners() == 20, "staggered logins: 20 records")
 print(("staggered logins: GUILD %d, WHISPER %d, %d bytes"):format(traffic.GUILD, traffic.WHISPER, traffic.bytes))
 
--- 2. Everyone in sync: a login costs two GUILD messages (V and H) and nothing else.
+-- 2. Everyone in sync: a login costs three GUILD messages (V, H and h) and nothing else.
 reset()
 local n5 = nodes[names[5]]
 logout(n5)
 runUntil(clock + 10)
 login(n5)
 runUntil(clock + 60)
-check(traffic.GUILD == 2 and traffic.WHISPER == 0,
-	("in-sync login costs 2 messages (GUILD %d, WHISPER %d)"):format(traffic.GUILD, traffic.WHISPER))
+check(traffic.GUILD == 3 and traffic.WHISPER == 0,
+	("in-sync login costs 3 messages (GUILD %d, WHISPER %d)"):format(traffic.GUILD, traffic.WHISPER))
 
 -- 3. Offline changes: three players log out, others change while they are
 -- away, then they come back and catch up through one peer each.
@@ -656,7 +667,7 @@ do
 	check(not notified["Outsider Stranger"], "another guild is not told")
 	check(obs.ns.Version.Of(newer.name) == "1.1.0", "the newer copy's version is known")
 	check(obs.ns.Version.Outdated(obs.name) == "1.0.0", "the player's own copy counts as older")
-	check(traffic.GUILD == 2, "a newer copy's login costs no extra message (GUILD " .. traffic.GUILD .. ")")
+	check(traffic.GUILD == 3, "a newer copy's login costs no extra message (GUILD " .. traffic.GUILD .. ")")
 
 	login(newer2)
 	runUntil(clock + 30)
@@ -684,13 +695,13 @@ do
 	check(obs.ns.Version.Outdated(newer.name) == nil, "the newest copy is not older")
 end
 
--- 11. Wishlists: the list store, then a W on the guild channel.
+-- 11. Wishlists: the table, then its sync on the same guild.
 do
 	local W = probe.ns.Wish
 	local db = { guilds = { G = { wishes = {
-		Good = { rev = 5, ids = C.EncodeIDs({ 10, 20 }) },
-		NoRev = { ids = "" },
-		BadIds = { rev = 1, ids = "!" },
+		Good = { rev = 5, data = C.EncodeIDs({ 10, 20 }) },
+		NoRev = { data = "" },
+		BadIds = { rev = 1, data = "!" },
 		NotATable = 3,
 	} } } }
 	W.Bind(db, "G")
@@ -707,54 +718,232 @@ do
 	W.Remove("Zed")
 	check(table.concat(W.Wanters(20), ",") == "Ann,Good" and #W.Wanters(10) == 1 and #W.Wanters(99) == 0, "wanters per recipe, sorted")
 	check(W.Put("Ann", 3, "") and #W.Wanters(30) == 0 and table.concat(W.Wanters(20), ",") == "Good", "an empty list with a higher rev clears")
-	check(db.guilds.G.wishes.Ann.ids == "", "the empty list is kept, so an older one cannot come back")
+	check(db.guilds.G.wishes.Ann.data == "", "the empty list is kept, so an older one cannot come back")
 
-	-- Samples: in memory, shown instead of the saved list of the same name.
+	-- Samples: in memory, shown instead of the saved list of the same name,
+	-- and outside the digest the sync compares.
+	local digest = W.Digest()
 	W.Sample(function()
 		W.Put("Good", 1, C.EncodeIDs({ 77 }))
 		W.Put("Sam", 1, C.EncodeIDs({ 77, 10 }))
 	end)
 	check(W.HasSamples() and table.concat(W.Wanters(77), ",") == "Good,Sam" and table.concat(W.Wanters(10), ",") == "Sam",
 		"samples shown over the saved lists")
-	check(db.guilds.G.wishes.Sam == nil and db.guilds.G.wishes.Good.rev == 5, "samples never reach the saved table")
+	check(db.guilds.G.wishes.Sam == nil and db.guilds.G.wishes.Good.rev == 5 and W.Digest() == digest
+		and W.Get("Sam") == nil, "samples never reach the saved table or its digest")
 	check(W.Put("Later", 1, C.EncodeIDs({ 10 })) and db.guilds.G.wishes.Later ~= nil, "a list received meanwhile is saved")
 	local ok = pcall(W.Sample, function() error("boom") end)
 	check(not ok and W.Put("After", 1, "") and db.guilds.G.wishes.After ~= nil, "an error inside Sample does not leave it on")
 	W.ClearSamples()
 	check(not W.HasSamples() and #W.Wanters(77) == 0 and table.concat(W.Wanters(10), ",") == "Good,Later", "clearing brings the saved lists back")
+end
 
-	-- On the guild channel: every online member keeps the sender's list
-	-- under the sender's name; a list in several messages arrives whole.
-	local sender = nodes[names[20]]
-	local ids = {}
-	for i = 1, W.MAX do ids[i] = 2000 + i * 2111 end
-	local body = "W" .. C.ToB36(7) .. "\t" .. C.EncodeIDs(ids)
-	check(#body > 240, "the list needs more than one message (" .. #body .. " bytes)")
-	local members, holding = 0, 0
-	sender.ns.Comm.Send("GUILD", body)
-	runUntil(clock + 30)
-	for _, n in pairs(nodes) do
-		if n.online and n.guild == "TestGuild" and n ~= sender then
-			members = members + 1
-			local w = n.ns.Wish.Get(sender.name)
-			if w and w.rev == 7 and #C.DecodeIDs(w.ids) == W.MAX and n.db.guilds.TestGuild.wishes[sender.name] == w then
-				holding = holding + 1
-			end
+do
+	local function wishes(node)
+		local s = {}
+		for _, owner in ipairs(node.ns.Wish.Owners()) do
+			s[#s + 1] = owner .. "=" .. node.ns.Wish.Get(owner).rev
 		end
+		return table.concat(s, " ")
 	end
-	check(members > 5 and holding == members, ("a W on the guild channel: %d/%d members hold the list"):format(holding, members))
-	check(sender.ns.Wish.Get(sender.name) == nil, "the sender's own echo stores nothing")
+	local function members()
+		local list = {}
+		for _, name in ipairs(names) do list[#list + 1] = nodes[name] end
+		return list
+	end
+	-- Everyone of the first guild online and settled.
+	for _, n in ipairs(members()) do
+		if not n.online then login(n) end
+	end
+	runUntil(clock + 120)
+	local late, absent, early = nodes[names[3]], nodes[names[4]], nodes[names[5]]
+
+	-- A character that never wished anything holds no list and sends none.
+	reset()
+	early.ns.Sync.SetWish({})
+	runUntil(clock + 10)
+	check(early.ns.Wish.Get(early.name) == nil and traffic.GUILD == 0, "an empty first wishlist is not a list")
+
+	-- A change reaches everyone online in one guild message; a long list
+	-- takes more than one.
+	early.ns.Sync.SetWish({ 2330, 3170 })
+	early.ns.Sync.SetWish({ 2330, 3170, 18560 })
+	runUntil(clock + 10)
+	local holding = 0
+	for _, n in ipairs(members()) do
+		local w = n.ns.Wish.Get(early.name)
+		if w and w.data == C.EncodeIDs({ 2330, 3170, 18560 }) then holding = holding + 1 end
+	end
+	check(holding == 20 and traffic.GUILD == 1 and traffic.WHISPER == 0,
+		("a wishlist change: %d/20 hold it (GUILD %d, WHISPER %d)"):format(holding, traffic.GUILD, traffic.WHISPER))
+	check(table.concat(late.ns.Wish.Wanters(3170), ",") == early.name, "wanters follow the synced lists")
+	check(nodes["Outsider Stranger"].ns.Wish.Get(early.name) == nil, "another guild does not receive it")
+
+	-- The last one to log in holds every list, with nobody changing anything:
+	-- two members wish while it is away, one of them then leaves too.
+	logout(late)
+	logout(absent)
+	runUntil(clock + 5)
+	local long = {}
+	for i = 1, late.ns.Wish.MAX do long[i] = 2000 + i * 2111 end
+	nodes[names[6]].ns.Sync.SetWish(long)
+	nodes[names[7]].ns.Sync.SetWish({ 2963 })
+	runUntil(clock + 10)
+	logout(nodes[names[7]])
+	runUntil(clock + 5)
+	reset()
+	login(late)
+	runUntil(clock + 60)
+	check(wishes(late) == wishes(nodes[names[20]]) and #late.ns.Wish.Owners() == 3,
+		"a late login holds every wishlist: " .. wishes(late))
+	local w = late.ns.Wish.Get(names[6])
+	check(w and #C.DecodeIDs(w.data) == late.ns.Wish.MAX, "a list in several messages arrives whole")
+	check(late.ns.Wish.Get(names[7]) ~= nil, "the list of a member who is offline now is relayed")
+	local sent = traffic.sent
+	-- Peers that drew the same shortest delay all answer; one is synced with.
+	check(sent.hGUILD == 1 and (sent.aGUILD or 0) >= 1 and not sent.rGUILD and sent.rWHISPER == 2 and not sent.AGUILD,
+		("a login out of sync on wishlists only: one h, an answer, the two lists whispered once (h %s, a %s, r %s/%s, A %s)")
+			:format(tostring(sent.hGUILD), tostring(sent.aGUILD), tostring(sent.rGUILD), tostring(sent.rWHISPER), tostring(sent.AGUILD)))
+
+	-- In sync on both tables: V, H, h and nothing else.
+	reset()
+	logout(late)
+	runUntil(clock + 5)
+	login(late)
+	runUntil(clock + 60)
+	sent = traffic.sent
+	check(sent.HGUILD == 1 and sent.hGUILD == 1 and not sent.aGUILD and not sent.AGUILD and traffic.WHISPER == 0,
+		("in sync on both tables: one H, one h, no answer (WHISPER %d)"):format(traffic.WHISPER))
+
+	-- A member empties its list while another is away: the empty list wins there too.
+	early.ns.Sync.SetWish({})
+	runUntil(clock + 10)
+	login(absent)
+	runUntil(clock + 60)
+	login(nodes[names[7]])
+	runUntil(clock + 60)
+	local cleared, same = 0, 0
+	for _, n in ipairs(members()) do
+		local e = n.ns.Wish.Get(early.name)
+		if e and e.data == "" then cleared = cleared + 1 end
+		if wishes(n) == wishes(late) then same = same + 1 end
+	end
+	check(cleared == 20 and same == 20, ("an emptied list clears everywhere (%d/20), all tables equal (%d/20)"):format(cleared, same))
+	check(snapshot(absent) == snapshot(late), "the profession records still converge")
+
+	-- Only a character speaks for itself on the guild channel; whispers from
+	-- outside the guild change nothing.
+	local victim, before = names[6], wishes(late)
+	early.ns.Comm.Send("GUILD", "r" .. victim .. "\t" .. C.ToB36(1900000000) .. "\t")
 	local outsider = nodes["Outsider Stranger"]
-	check(outsider.online and outsider.ns.Wish.Get(sender.name) == nil, "another guild does not receive it")
-	local member = nodes[names[19]]
-	outsider.ns.Comm.Send("WHISPER", "W" .. C.ToB36(9) .. "\t" .. C.EncodeIDs({ 5 }), member.name)
+	outsider.ns.Comm.Send("WHISPER", "r" .. victim .. "\t" .. C.ToB36(1900000000) .. "\t", late.name)
+	outsider.ns.Comm.Send("WHISPER", "n" .. victim, late.name)
+	early.ns.Comm.Send("GUILD", "r" .. early.name .. "\tnot a rev\t")
+	early.ns.Comm.Send("GUILD", "r" .. early.name .. "\t" .. C.ToB36(1900000000) .. "\t!")
 	runUntil(clock + 10)
-	check(member.online and member.ns.Wish.Get(outsider.name) == nil, "a whispered W from outside the guild is not stored")
-	sender.ns.Comm.Send("GUILD", "W" .. C.ToB36(8) .. "\t")
-	sender.ns.Comm.Send("GUILD", "Wnot a list")
+	check(wishes(late) == before and late.ns.Wish.Get(early.name).data == "", "forged and malformed wishlists change nothing")
+end
+
+-- 12. A guild where some players run an earlier release: its copies drop
+-- the wishlist messages whole, the profession records sync as before in
+-- both directions, and the wishlists sync among the current copies.
+local oldCore = os.getenv("OLD_CORE")
+if not oldCore then
+	print("mixed versions: skipped (OLD_CORE not set)")
+else
+	local root = oldCore:gsub("/*$", "/")
+	local OLD_MODULES = { "Codec", "Store", "Roster", "Version", "Comm", "Sync", "Index" }
+	local old, new, all = {}, {}, {}
+	for i = 1, 3 do
+		old[i] = newNode("Old" .. i .. " Copy", root, OLD_MODULES)
+		check(old[i].ns.Wish == nil, "the earlier release has no wishlist table")
+	end
+	for i = 1, 4 do new[i] = newNode("New" .. i .. " Copy") end
+	for _, n in ipairs(old) do all[#all + 1] = n end
+	for _, n in ipairs(new) do all[#all + 1] = n end
+	for i, n in ipairs(all) do
+		n.guild = "MixedGuild"
+		after(i * 20, function()
+			login(n)
+			after(3, function() n.ns.Sync.SetOwn(randomProfs()) end)
+		end)
+	end
+	runUntil(clock + #all * 20 + 120)
+	local function same(list, view)
+		local ref, n = view(list[1]), 0
+		for _, node in ipairs(list) do
+			if view(node) == ref then n = n + 1 end
+		end
+		return n
+	end
+	local function wishes(node)
+		local s = {}
+		for _, owner in ipairs(node.ns.Wish.Owners()) do
+			s[#s + 1] = owner .. "=" .. node.ns.Wish.Get(owner).rev
+		end
+		return table.concat(s, " ")
+	end
+	check(same(all, snapshot) == 7 and #all[1].ns.Store.Owners() == 7,
+		("mixed versions: all 7 hold the 7 records (%d/7)"):format(same(all, snapshot)))
+
+	new[1].ns.Sync.SetWish({ 2330, 3170 })
+	new[2].ns.Sync.SetWish({ 2963 })
+	runUntil(clock + 30)
+	check(same(new, wishes) == 4 and #new[4].ns.Wish.Owners() == 2, "mixed versions: the current copies share the wishlists")
+	check(same(all, snapshot) == 7 and #old[1].ns.Store.Owners() == 7, "mixed versions: wishlists leave the records alone")
+
+	-- Changes on both sides while one of each is away, then both return:
+	-- records relayed across versions, wishlists by a current copy.
+	logout(old[3])
+	logout(new[4])
+	runUntil(clock + 5)
+	old[1].ns.Sync.SetOwn(randomProfs())
+	new[1].ns.Sync.SetOwn(randomProfs())
+	new[3].ns.Sync.SetWish({ 18560 })
+	runUntil(clock + 30)
+	logout(old[1])
+	logout(new[1])
+	logout(new[3])
+	runUntil(clock + 5)
+	reset()
+	login(old[3])
+	runUntil(clock + 60)
+	check(same({ old[3], old[2], new[2] }, snapshot) == 3, "an earlier copy catches up on records, changes of both versions included")
+	check(not traffic.sent.hGUILD and not traffic.sent.aGUILD and not traffic.sent.rGUILD and not traffic.sent.rWHISPER,
+		"an earlier copy's login draws no wishlist message")
+	reset()
+	login(new[4])
+	runUntil(clock + 60)
+	check(same({ new[4], old[2], new[2] }, snapshot) == 3, "a current copy catches up on records too")
+	check(wishes(new[4]) == wishes(new[2]) and #new[4].ns.Wish.Owners() == 3, "and on the wishlists, an offline member's included")
+
+	-- In sync: an earlier copy's login costs V and H; a current one's V, H
+	-- and h, with no answer from either version.
+	for _, n in ipairs({ old[3], new[4] }) do
+		logout(n)
+		runUntil(clock + 5)
+		reset()
+		login(n)
+		runUntil(clock + 60)
+		local sent = traffic.sent
+		check(sent.HGUILD == 1 and not sent.AGUILD and not sent.aGUILD and traffic.WHISPER == 0
+			and (sent.hGUILD or 0) == (n == new[4] and 1 or 0),
+			("mixed versions: in-sync login of %s draws no answer (GUILD %d, WHISPER %d)"):format(n.name, traffic.GUILD, traffic.WHISPER))
+	end
+
+	-- A current copy alone with earlier ones: its h gets no answer and it
+	-- still serves and receives records.
+	logout(new[2])
+	logout(new[4])
+	runUntil(clock + 5)
+	old[2].ns.Sync.SetOwn(randomProfs())
 	runUntil(clock + 10)
-	local w = member.ns.Wish.Get(sender.name)
-	check(w and w.rev == 8 and w.ids == "", "an empty W clears the list; a malformed one changes nothing")
+	reset()
+	login(new[4])
+	runUntil(clock + 60)
+	check(snapshot(new[4]) == snapshot(old[2]) and not traffic.sent.aGUILD,
+		"a current copy among earlier ones syncs its records and waits for no wishlist answer")
+	print(("mixed versions (3 earlier, 4 current): %d checks so far"):format(checks))
 end
 
 print(("%d checks, %d failures"):format(checks, failures))

@@ -12,8 +12,9 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
 - Tests (Lua 5.1): `lua-5.1 tests/run.lua` loads the pure modules
   (`GuildProf/Core/`) and simulates a guild of 22 players on a virtual
   clock: convergence, message counts, name learning, a member leaving, a
-  player of another guild, version announcements (`SEED=<n>` varies the
-  timings). `lua-5.1 tests/order.lua` checks the work-order planner on
+  player of another guild, version announcements, wishlists (`SEED=<n>`
+  varies the timings; `OLD_CORE=<dir>` adds players running the Core
+  files of an earlier release, see the head of the file). `lua-5.1 tests/order.lua` checks the work-order planner on
   fixed cases and 3000 random bags. `lua-5.1 tests/ui_smoke.lua` runs the
   whole addon against a fake client: window, recipe order, guild frame
   tab, a spellbook that loads late, removal of departed members, the

@@ -150,8 +150,8 @@ increasing). Higher rev wins, so merging is order-independent.
   records out and puts none in.
 - **Login**: after 3-6 s the player broadcasts `V` with its addon version,
   then `H` with one digest of its whole table (hash over `owner=rev`).
-  Peers with the same digest stay silent: **an in-sync login costs two
-  messages**.
+  Peers with the same digest stay silent. The wishlists follow with their
+  own digest (`h`): **an in-sync login costs three messages**.
 - A peer whose digest differs waits a random 0.2-1.5 s, then answers `A`
   on GUILD unless another peer already did (suppression: normally one
   answer). Only a peer whose own table is current answers: after its own
@@ -205,13 +205,22 @@ increasing). Higher rev wins, so merging is order-independent.
   name) and `/gp status` the last removal (`removed <names>`,
   `other spellings removed: <names>`).
 
+**Wishlists** are a second table synced by the same protocol, with the
+same letters in lower case (`h`, `a`, `b`, `m`, `n`, `r`): one record per
+character, its data the list of wished recipe IDs
+(`GuildProfDB.guilds[guildKey].wishes`). An emptied list is kept as an
+empty record, so it clears the older one everywhere. A character that
+never wished anything holds no record. A copy from before the wishlists
+drops these messages whole; the profession records and their digest are
+unchanged, so both versions stay in sync on them.
+
 Measured headless (`tests/run.lua`, 20 players, about 500 bytes per record):
 
 | Case | GUILD | WHISPER | Bytes |
 | --- | --- | --- | --- |
-| Login, already in sync | 2 | 0 | ~30 |
-| 3 logins after 6 records changed | 19 | 47 | 8.9 KB |
-| New member, empty table | 3 | 51 | 9.7 KB |
+| Login, already in sync | 3 | 0 | ~45 |
+| 3 logins after 6 records changed | 22 | 47 | 9.2 KB |
+| New member, empty table | 4 | 51 | 9.9 KB |
 
 Known limits, accepted for now:
 

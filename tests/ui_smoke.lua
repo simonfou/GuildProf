@@ -904,14 +904,14 @@ ok, err = pcall(function()
 	end
 	local owners, emptied = 0, 0
 	for _, owner in ipairs(ns.Store.Owners()) do
-		local w = ns.Wish.Get(owner)
+		local w = ns.Wish.Sampled(owner)
 		if w then
 			owners = owners + 1
 			check(out[1]:find(owner, 1, true), owner .. " is named by the command")
-			if w.rev == 2 and w.ids == "" then emptied = emptied + 1 end
+			if w.rev == 2 and w.data == "" then emptied = emptied + 1 end
 		end
 	end
-	check(owners == 4 and ns.Wish.Get(ns.me) == nil, "four other members get a sample (" .. owners .. ")")
+	check(owners == 4 and ns.Wish.Sampled(ns.me) == nil and #ns.Wish.Owners() == 0, "four other members get a sample (" .. owners .. ")")
 	check(emptied == 1, "one of them emptied the list afterwards")
 	local ids, two = 0, nil
 	for id, list in pairs(ns.Wish.All()) do

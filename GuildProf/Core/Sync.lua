@@ -11,16 +11,19 @@ local _, ns = ...
 --   N<owner>,<owner>,...           WHISPER  newcomer -> peer: records it needs
 --   R<owner>\t<rev>\t<data>        GUILD    a character's own record, when it changes
 --                                  WHISPER  any record, during a sync
---   W<rev>\t<ids>                  GUILD    a character's wishlist, kept under its sender
+--
+-- Two tables are synced this way, each with its own letters: the
+-- profession records with the capitals above, the wishlists with the same
+-- letters in lower case (h, a, b, m, n, r).
 --
 -- Whispers are accepted only from players heard on the guild channel this
 -- session: the server delivers that channel to guild members only, and
 -- every sync starts there (the newcomer's H, the peer's A).
 --
--- In sync (the common case) a login costs two GUILD messages (V and H).
--- Copies without V ignore it: unknown message types are dropped.
+-- In sync (the common case) a login costs three GUILD messages (V, H and
+-- h). A copy that does not know a message type drops it.
 
-local Codec, Store, Comm = ns.Codec, ns.Store, ns.Comm
+local Codec, Store, Comm, Wish = ns.Codec, ns.Store, ns.Comm, ns.Wish
 local Sync = {}
 ns.Sync = Sync
 
@@ -28,22 +31,12 @@ local HELLO_WINDOW = 20      -- seconds the newcomer waits for an A
 local ACK_DELAY_MIN = 2      -- tenths of a second
 local ACK_DELAY_MAX = 15
 local ACK_MEMORY = 30        -- seconds an A for a newcomer suppresses others
-local PUBLISH_DELAY = 2      -- coalesce several profession scans
+local PUBLISH_DELAY = 2      -- coalesce several changes of the own record
 
 local SETTLE = 3             -- seconds for the last records of a sync to arrive
 local VREPLY_MIN = 100       -- hundredths of a second before answering an older copy's V
 local VREPLY_MAX = 500
 
-local waiting      -- time the player's H went out, while an A is awaited
-local syncPeer
--- A player answers others only once its own table is current: after its
--- own sync, or after a HELLO_WINDOW in which nobody answered.
-local ready = false
-local heardOtherHello -- another player's H with a different digest, while not ready
-local retried
-local plannedAck = {} -- newcomer -> true while an A to it is scheduled
-local heardAck = {}   -- newcomer -> time an A for it was heard
-local publishPlanned
 local lastAnnounce = -1 -- time a V at least as new as this copy's was last heard or sent
 
 -- Senders heard on the guild channel this session: guild members.
@@ -66,41 +59,289 @@ local function log(...)
 	end
 end
 
-local function sendRecord(kind, owner, target)
-	local r = Store.Get(owner)
-	if r then
-		Comm.Send(kind, "R" .. owner .. "\t" .. Codec.ToB36(r.rev) .. "\t" .. r.data, target)
+local handlers = {}
+
+-- The sync of one table. L: its message letters; opts.retry: what a
+-- second hello runs; opts.onHello(sender): a member's hello was heard;
+-- opts.changed(owner): a record was stored.
+local function newTable(store, L, opts)
+	local T = {}
+
+	local waiting      -- time the player's H went out, while an A is awaited
+	local syncPeer
+	-- A player answers others only once its own table is current: after its
+	-- own sync, or after a HELLO_WINDOW in which nobody answered.
+	local ready = false
+	local heardOtherHello -- another player's H with a different digest, while not ready
+	local retried
+	local plannedAck = {} -- newcomer -> true while an A to it is scheduled
+	local heardAck = {}   -- newcomer -> time an A for it was heard
+	local publishPlanned
+
+	local function sendRecord(kind, owner, target)
+		local r = store.Get(owner)
+		if r then
+			Comm.Send(kind, L.R .. owner .. "\t" .. Codec.ToB36(r.rev) .. "\t" .. r.data, target)
+		end
 	end
+
+	function T.Hello()
+		if not store.IsBound() or ns.solo then
+			return
+		end
+		waiting, syncPeer = now(), nil
+		log(L.H .. " sent", store.Digest(), #store.Owners() .. " records")
+		Comm.Send("GUILD", L.H .. store.Digest())
+		local sent = waiting
+		C_Timer.After(HELLO_WINDOW, function()
+			if waiting ~= sent then
+				return -- answered, or a newer H went out
+			end
+			waiting = nil
+			ready = true
+			log(L.H .. ": no answer, table taken as current")
+			-- Two players who logged in together with stale tables could not
+			-- answer each other: try once more now that both answer.
+			if heardOtherHello and not retried then
+				retried = true
+				C_Timer.After(ns.random(5, 30) / 10, opts.retry or T.Hello)
+			end
+		end)
+	end
+
+	-- Stores the player's own record when `data` differs from it, and
+	-- broadcasts it.
+	function T.SetOwn(data)
+		if not store.IsBound() or not ns.me then
+			return
+		end
+		local cur = store.Get(ns.me)
+		if cur and cur.data == data then
+			return
+		end
+		-- Server time keeps revs increasing across devices and lost SavedVariables.
+		local rev = math.max(GetServerTime(), cur and (cur.rev + 1) or 0)
+		store.Put(ns.me, rev, data)
+		opts.changed(ns.me)
+		if not ns.solo and not publishPlanned then
+			publishPlanned = true
+			C_Timer.After(PUBLISH_DELAY, function()
+				publishPlanned = false
+				log(L.R .. " own published")
+				sendRecord("GUILD", ns.me)
+			end)
+		end
+	end
+
+	-- The player's own record again, e.g. once the server's form of the name is known.
+	function T.PublishOwn()
+		if store.IsBound() and ns.me and store.Get(ns.me) then
+			sendRecord("GUILD", ns.me)
+		end
+	end
+
+	handlers[L.H] = function(body, channel, sender)
+		if channel ~= "GUILD" then
+			return
+		end
+		if opts.onHello then
+			opts.onHello(sender)
+		end
+		if plannedAck[sender] then
+			return
+		end
+		if body == store.Digest() then
+			log(L.H .. " from", sender, "in sync")
+			return
+		end
+		if not ready then
+			heardOtherHello = true
+			log(L.H .. " from", sender, "differs; not answering before own sync")
+			return
+		end
+		plannedAck[sender] = true
+		C_Timer.After(ns.random(ACK_DELAY_MIN, ACK_DELAY_MAX) / 10, function()
+			plannedAck[sender] = nil
+			local heard = heardAck[sender]
+			if heard and now() - heard < ACK_MEMORY then
+				log(L.A .. " for", sender, "left to another peer")
+				return
+			end
+			log(L.A .. " sent for", sender)
+			Comm.Send("GUILD", L.A .. sender .. "\t" .. store.Digest())
+		end)
+	end
+
+	handlers[L.A] = function(body, channel, sender)
+		local newcomer, digest = body:match("^([^\t]+)\t(.*)$")
+		if not newcomer or channel ~= "GUILD" then
+			return
+		end
+		heardAck[newcomer] = now()
+		if newcomer ~= ns.me or not waiting or syncPeer then
+			return
+		end
+		if now() - waiting > HELLO_WINDOW then
+			return
+		end
+		if digest == store.Digest() then
+			waiting, ready = nil, true
+			return
+		end
+		syncPeer = sender
+		log(L.A .. " from", sender, "-> " .. L.B .. " sent")
+		local list = {}
+		local buckets = store.BucketDigests()
+		for i = 0, store.BUCKETS - 1 do
+			list[#list + 1] = buckets[i]
+		end
+		Comm.Send("WHISPER", L.B .. table.concat(list, ","), sender)
+	end
+
+	handlers[L.B] = function(body, channel, sender)
+		if channel ~= "WHISPER" then
+			return
+		end
+		local theirs = {}
+		for d in (body .. ","):gmatch("([^,]*),") do
+			theirs[#theirs + 1] = d
+		end
+		local mine = store.BucketDigests()
+		local parts = {}
+		for i = 0, store.BUCKETS - 1 do
+			if theirs[i + 1] ~= mine[i] then
+				parts[#parts + 1] = Codec.ToB36(i) .. ":" .. store.BucketLine(i)
+			end
+		end
+		log(L.B .. " from", sender, "-> " .. L.M .. " with", #parts, "buckets")
+		Comm.Send("WHISPER", L.M .. table.concat(parts, ";"), sender)
+	end
+
+	handlers[L.M] = function(body, channel, sender)
+		if channel ~= "WHISPER" or sender ~= syncPeer then
+			return
+		end
+		syncPeer, waiting = nil, nil
+		C_Timer.After(SETTLE, function()
+			ready = true
+		end)
+		local need, pushed = {}, 0
+		if body == "" then
+			log(L.M .. " from", sender, "empty")
+			return
+		end
+		for chunk in (body .. ";"):gmatch("([^;]*);") do
+			local i, line = chunk:match("^([0-9a-z]+):(.*)$")
+			i = i and Codec.FromB36(i)
+			if i then
+				local theirs = {}
+				for owner, rev in (line .. ","):gmatch("([^,=]+)=([0-9a-z]+),") do
+					theirs[owner] = Codec.FromB36(rev)
+					local r = store.Get(owner)
+					if (not r or r.rev < theirs[owner]) and not former(owner) then
+						need[#need + 1] = owner
+					end
+				end
+				for _, owner in ipairs(store.Owners()) do
+					if store.BucketOf(owner) == i then
+						local t = theirs[owner]
+						if not t or t < store.Get(owner).rev then
+							-- The player's own record goes to the whole guild:
+							-- if this peer had it stale, so may the others.
+							if owner == ns.me then
+								log("own record stale at", sender, "-> published")
+								sendRecord("GUILD", owner)
+							else
+								sendRecord("WHISPER", owner, sender)
+							end
+							pushed = pushed + 1
+						end
+					end
+				end
+			end
+		end
+		log(L.M .. " from", sender, "-> need", #need, "push", pushed)
+		if #need > 0 then
+			Comm.Send("WHISPER", L.N .. table.concat(need, ","), sender)
+		end
+	end
+
+	handlers[L.N] = function(body, channel, sender)
+		if channel ~= "WHISPER" then
+			return
+		end
+		local n = 0
+		for owner in (body .. ","):gmatch("([^,]+),") do
+			sendRecord("WHISPER", owner, sender)
+			n = n + 1
+		end
+		log(L.N .. " from", sender, "->", n, "records")
+	end
+
+	handlers[L.R] = function(body, channel, sender)
+		local owner, rev, data = body:match("^([^\t]+)\t([0-9a-z]+)\t(.*)$")
+		rev = rev and Codec.FromB36(rev)
+		if not rev then
+			return
+		end
+		-- On the guild channel a character only speaks for itself.
+		if channel == "GUILD" and owner ~= sender then
+			return
+		end
+		-- A relayed record stays out when its character left the guild, or
+		-- when its name is another spelling of a member's.
+		local why = channel ~= "GUILD" and former(owner)
+		if why then
+			log(L.R, channel, "from", sender, "for", owner, REFUSED[why] .. ": dropped")
+			return
+		end
+		if store.Put(owner, rev, data) then
+			log(L.R, channel, "from", sender, "for", owner, "stored")
+			opts.changed(owner)
+		else
+			log(L.R, channel, "from", sender, "for", owner, "not newer")
+		end
+	end
+
+	return T
 end
+
+local records, wishes
 
 function Sync.Hello()
 	if not Store.IsBound() or ns.solo then
 		return
 	end
-	waiting, syncPeer = now(), nil
 	Sync.lastHello = now()
-	log("H sent", Store.Digest(), #Store.Owners() .. " records")
 	local Version = ns.Version
 	if Version and Version.mine then
 		Comm.Send("GUILD", "V" .. Version.mine)
 	end
-	Comm.Send("GUILD", "H" .. Store.Digest())
-	local sent = waiting
-	C_Timer.After(HELLO_WINDOW, function()
-		if waiting ~= sent then
-			return -- answered, or a newer H went out
-		end
-		waiting = nil
-		ready = true
-		log("no answer: table taken as current")
-		-- Two players who logged in together with stale tables could not
-		-- answer each other: try once more now that both answer.
-		if heardOtherHello and not retried then
-			retried = true
-			C_Timer.After(ns.random(5, 30) / 10, Sync.Hello)
-		end
-	end)
+	records.Hello()
+	wishes.Hello()
 end
+
+records = newTable(Store, { H = "H", A = "A", B = "B", M = "M", N = "N", R = "R" }, {
+	retry = Sync.Hello,
+	onHello = function(sender)
+		if ns.Version then
+			ns.Version.OnHello(sender)
+		end
+	end,
+	changed = function(owner)
+		if ns.OnRecordChanged then
+			ns.OnRecordChanged(owner)
+		end
+	end,
+})
+
+wishes = newTable(Wish, { H = "h", A = "a", B = "b", M = "m", N = "n", R = "r" }, {
+	changed = function(owner)
+		if ns.OnWishChanged then
+			ns.OnWishChanged(owner)
+		end
+	end,
+})
 
 -- A sync when none ran in the last `age` seconds (e.g. on opening the window).
 function Sync.HelloIfStale(age)
@@ -112,35 +353,22 @@ end
 -- Rebuilds the player's own record from the scanner's view and broadcasts it when
 -- it changed. `profs` uses the Codec.EncodeProfs shape.
 function Sync.SetOwn(profs)
-	if not Store.IsBound() or not ns.me then
-		return
-	end
-	local data = Codec.EncodeProfs(profs)
-	local cur = Store.Get(ns.me)
-	if cur and cur.data == data then
-		return
-	end
-	-- Server time keeps revs increasing across devices and lost SavedVariables.
-	local rev = math.max(GetServerTime(), cur and (cur.rev + 1) or 0)
-	Store.Put(ns.me, rev, data)
-	if ns.OnRecordChanged then
-		ns.OnRecordChanged(ns.me)
-	end
-	if not ns.solo and not publishPlanned then
-		publishPlanned = true
-		C_Timer.After(PUBLISH_DELAY, function()
-			publishPlanned = false
-			log("R own published")
-			sendRecord("GUILD", ns.me)
-		end)
-	end
+	records.SetOwn(Codec.EncodeProfs(profs))
 end
 
--- The player's own record again, e.g. once the server's form of the name is known.
-function Sync.PublishOwn()
-	if Store.IsBound() and ns.me and Store.Get(ns.me) then
-		sendRecord("GUILD", ns.me)
+-- The player's own wishlist, an array of recipe IDs, broadcast when it
+-- changed. A character that never wished anything holds no list.
+function Sync.SetWish(ids)
+	local data = Codec.EncodeIDs(ids)
+	if data == "" and not (ns.me and Wish.Get(ns.me)) then
+		return
 	end
+	wishes.SetOwn(data)
+end
+
+function Sync.PublishOwn()
+	records.PublishOwn()
+	wishes.PublishOwn()
 end
 
 -- The key other players see for the player is the `sender` the server puts
@@ -154,9 +382,10 @@ function Sync.OnOwnEcho(sender)
 		return false
 	end
 	if sender ~= ns.me then
-		local renamed = ns.me and Store.Get(ns.me)
+		local renamed = ns.me and (Store.Get(ns.me) or Wish.Get(ns.me))
 		if ns.me then
 			Store.Rename(ns.me, sender)
+			Wish.Rename(ns.me, sender)
 		end
 		ns.me = sender
 		if ns.OnOwnName then
@@ -170,8 +399,6 @@ function Sync.OnOwnEcho(sender)
 	return true
 end
 ns.OnOwnEcho = Sync.OnOwnEcho
-
-local handlers = {}
 
 handlers.V = function(body, channel, sender)
 	local Version = ns.Version
@@ -201,187 +428,6 @@ handlers.V = function(body, channel, sender)
 		log("V sent: older copy at", sender, body)
 		Comm.Send("GUILD", "V" .. Version.mine)
 	end)
-end
-
-handlers.H = function(body, channel, sender)
-	if channel ~= "GUILD" then
-		return
-	end
-	if ns.Version then
-		ns.Version.OnHello(sender)
-	end
-	if plannedAck[sender] then
-		return
-	end
-	if body == Store.Digest() then
-		log("H from", sender, "in sync")
-		return
-	end
-	if not ready then
-		heardOtherHello = true
-		log("H from", sender, "differs; not answering before own sync")
-		return
-	end
-	plannedAck[sender] = true
-	C_Timer.After(ns.random(ACK_DELAY_MIN, ACK_DELAY_MAX) / 10, function()
-		plannedAck[sender] = nil
-		local heard = heardAck[sender]
-		if heard and now() - heard < ACK_MEMORY then
-			log("A for", sender, "left to another peer")
-			return
-		end
-		log("A sent for", sender)
-		Comm.Send("GUILD", "A" .. sender .. "\t" .. Store.Digest())
-	end)
-end
-
-handlers.A = function(body, channel, sender)
-	local newcomer, digest = body:match("^([^\t]+)\t(.*)$")
-	if not newcomer or channel ~= "GUILD" then
-		return
-	end
-	heardAck[newcomer] = now()
-	if newcomer ~= ns.me or not waiting or syncPeer then
-		return
-	end
-	if now() - waiting > HELLO_WINDOW then
-		return
-	end
-	if digest == Store.Digest() then
-		waiting, ready = nil, true
-		return
-	end
-	syncPeer = sender
-	log("A from", sender, "-> B sent")
-	local list = {}
-	local buckets = Store.BucketDigests()
-	for i = 0, Store.BUCKETS - 1 do
-		list[#list + 1] = buckets[i]
-	end
-	Comm.Send("WHISPER", "B" .. table.concat(list, ","), sender)
-end
-
-handlers.B = function(body, channel, sender)
-	if channel ~= "WHISPER" then
-		return
-	end
-	local theirs = {}
-	for d in (body .. ","):gmatch("([^,]*),") do
-		theirs[#theirs + 1] = d
-	end
-	local mine = Store.BucketDigests()
-	local parts = {}
-	for i = 0, Store.BUCKETS - 1 do
-		if theirs[i + 1] ~= mine[i] then
-			parts[#parts + 1] = Codec.ToB36(i) .. ":" .. Store.BucketLine(i)
-		end
-	end
-	log("B from", sender, "-> M with", #parts, "buckets")
-	Comm.Send("WHISPER", "M" .. table.concat(parts, ";"), sender)
-end
-
-handlers.M = function(body, channel, sender)
-	if channel ~= "WHISPER" or sender ~= syncPeer then
-		return
-	end
-	syncPeer, waiting = nil, nil
-	C_Timer.After(SETTLE, function()
-		ready = true
-	end)
-	local need, pushed = {}, 0
-	if body == "" then
-		log("M from", sender, "empty")
-		return
-	end
-	for chunk in (body .. ";"):gmatch("([^;]*);") do
-		local i, line = chunk:match("^([0-9a-z]+):(.*)$")
-		i = i and Codec.FromB36(i)
-		if i then
-			local theirs = {}
-			for owner, rev in (line .. ","):gmatch("([^,=]+)=([0-9a-z]+),") do
-				theirs[owner] = Codec.FromB36(rev)
-				local r = Store.Get(owner)
-				if (not r or r.rev < theirs[owner]) and not former(owner) then
-					need[#need + 1] = owner
-				end
-			end
-			for _, owner in ipairs(Store.Owners()) do
-				if Store.BucketOf(owner) == i then
-					local t = theirs[owner]
-					if not t or t < Store.Get(owner).rev then
-						-- The player's own record goes to the whole guild:
-						-- if this peer had it stale, so may the others.
-						if owner == ns.me then
-							log("own record stale at", sender, "-> published")
-							sendRecord("GUILD", owner)
-						else
-							sendRecord("WHISPER", owner, sender)
-						end
-						pushed = pushed + 1
-					end
-				end
-			end
-		end
-	end
-	log("M from", sender, "-> need", #need, "push", pushed)
-	if #need > 0 then
-		Comm.Send("WHISPER", "N" .. table.concat(need, ","), sender)
-	end
-end
-
-handlers.N = function(body, channel, sender)
-	if channel ~= "WHISPER" then
-		return
-	end
-	local n = 0
-	for owner in (body .. ","):gmatch("([^,]+),") do
-		sendRecord("WHISPER", owner, sender)
-		n = n + 1
-	end
-	log("N from", sender, "->", n, "records")
-end
-
-handlers.R = function(body, channel, sender)
-	local owner, rev, data = body:match("^([^\t]+)\t([0-9a-z]+)\t(.*)$")
-	rev = rev and Codec.FromB36(rev)
-	if not rev then
-		return
-	end
-	-- On the guild channel a character only speaks for itself.
-	if channel == "GUILD" and owner ~= sender then
-		return
-	end
-	-- A relayed record stays out when its character left the guild, or
-	-- when its name is another spelling of a member's.
-	local why = channel ~= "GUILD" and former(owner)
-	if why then
-		log("R", channel, "from", sender, "for", owner, REFUSED[why] .. ": dropped")
-		return
-	end
-	if Store.Put(owner, rev, data) then
-		log("R", channel, "from", sender, "for", owner, "stored")
-		ns.OnRecordChanged(owner)
-	else
-		log("R", channel, "from", sender, "for", owner, "not newer")
-	end
-end
-
--- A wishlist belongs to its sender: no name travels in the body.
-handlers.W = function(body, channel, sender)
-	local rev, ids = body:match("^([0-9a-z]+)\t(.*)$")
-	rev = rev and Codec.FromB36(rev)
-	local Wish = ns.Wish
-	if not rev or not Wish then
-		return
-	end
-	if Wish.Put(sender, rev, ids) then
-		log("W", channel, "from", sender, "stored")
-		if ns.OnWishChanged then
-			ns.OnWishChanged(sender)
-		end
-	else
-		log("W", channel, "from", sender, "not newer, or malformed")
-	end
 end
 
 function Sync.OnBody(body, channel, sender)

@@ -2,9 +2,9 @@ local _, ns = ...
 
 -- /gp demo: sample wishlists under the names of a few guild members, to
 -- see the guild's wishlists without any member sending one. Each sample
--- enters as a guild-channel message would (reassembly, the sync handler),
--- but is kept in memory only, and nothing is sent. The command again, or
--- a reload, removes the samples.
+-- enters as the member's own guild-channel message would (reassembly, the
+-- sync handler), but is kept in memory only, and nothing is sent. The
+-- command again, or a reload, removes the samples.
 
 local Codec, Comm, Store, Wish = ns.Codec, ns.Comm, ns.Store, ns.Wish
 local Demo = {}
@@ -45,7 +45,7 @@ local function pools()
 end
 
 local function receive(sender, rev, ids)
-	local body = "W" .. Codec.ToB36(rev) .. "\t" .. Codec.EncodeIDs(ids)
+	local body = "r" .. sender .. "\t" .. Codec.ToB36(rev) .. "\t" .. Codec.EncodeIDs(ids)
 	for _, text in ipairs(Comm.Frame(body)) do
 		Comm.OnMessage(Comm.PREFIX, text, "GUILD", sender)
 	end
