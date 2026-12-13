@@ -736,6 +736,88 @@ ok, err = pcall(function()
 	ns.db.seen = nil
 end)
 check(ok, "merchants: " .. tostring(err))
+
+-- Wishlist: the star of a recipe row puts the recipe in a section at the
+-- top of its profession's list, saved with the account; a merchant that
+-- sells a wished recipe is announced once.
+ok, err = pcall(function()
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == 197 then w:Click() end
+	end
+	local function unfold()
+		for _, r in ipairs(rows()) do
+			local e = r:IsShown() and r.entry
+			if e and (e.kind == "category" or (e.kind == "header" and e.key == "unknown")) and e.text:sub(1, 1) == "+" then
+				r:Click("LeftButton")
+			end
+		end
+	end
+	local function section()
+		local header, list, order = nil, {}, {}
+		for _, r in ipairs(rows()) do
+			local e = r:IsShown() and r.entry
+			if e and e.kind == "header" then order[#order + 1] = e.key end
+			if e and e.kind == "header" and e.key == "wish" then header = r end
+			if e and e.kind == "recipe" and e.wish then list[#list + 1] = r end
+		end
+		return header, list, order
+	end
+	local function row(id)
+		for _, r in ipairs(rows()) do
+			if r:IsShown() and r.entry.kind == "recipe" and r.entry.id == id and not r.entry.wish then return r end
+		end
+	end
+	unfold()
+	check(section() == nil and ns.db.wish == nil, "no wishlist section while nothing is wished")
+	local known = row(18455)
+	check(known ~= nil and known.star:IsShown(), "a recipe row carries the star")
+	known.star._scripts.OnEnter(known.star)
+	known.star:Click("LeftButton")
+	check(ns.db.wish and ns.db.wish[18455] == true, "the star saves the recipe")
+	ns.UI.ToggleWish(12062)
+	ns.UI.ToggleWish(2675)
+	local header, list, order = section()
+	check(header ~= nil and order[1] == "wish" and order[2] == "members", "the section comes first: " .. table.concat(order, ","))
+	check(#list == 2 and header.entry.text == "- Wishlist (2)", "only this profession's wishes: " .. header.entry.text)
+	local byId = {}
+	for _, r in ipairs(list) do byId[r.entry.id] = r end
+	check(byId[18455] and byId[18455].count:GetText() == 1 and not byId[18455].entry.unknown, "a known recipe shows its crafters")
+	check(byId[12062] and byId[12062].entry.unknown, "an unknown one is marked so")
+	for _, r in ipairs(rows()) do
+		check(r.star:IsShown() == (r:IsShown() and r.entry.kind == "recipe") or not r:IsShown(), "stars on recipe rows only")
+	end
+	header:Click("LeftButton")
+	header, list = section()
+	check(header.entry.text == "+ Wishlist (2)" and #list == 0, "the section folds")
+	header:Click("LeftButton")
+
+	-- A merchant selling the wished recipe's item: one chat line.
+	local stock = { { 254681, -1 } }
+	GetMerchantNumItems = function() return #stock end
+	GetMerchantItemID = function(i) return stock[i][1] end
+	GetMerchantItemLink = function(i) return "[Item " .. stock[i][1] .. "]" end
+	C_MerchantFrame = { GetItemInfo = function() return { numAvailable = -1 } end }
+	UnitGUID = function() return "Creature-0-4444-0-55-90123-0000ABCDEF" end
+	local realName = UnitName
+	UnitName = function(unit) return unit == "npc" and "Tess Threadbare" or realName(unit) end
+	local realPrint, out = print, {}
+	print = function(...) out[#out + 1] = table.concat({ ... }, " ") end
+	event("MERCHANT_SHOW")
+	event("MERCHANT_UPDATE")
+	print = realPrint
+	UnitName = realName
+	GetMerchantNumItems, GetMerchantItemID, GetMerchantItemLink, C_MerchantFrame, UnitGUID = nil, nil, nil, nil, nil
+	check(#out == 1 and out[1]:find("Tess Threadbare sells [Item 254681], on your wishlist.", 1, true),
+		"announced once: " .. #out .. " " .. tostring(out[1]))
+	runTimers(clock + 1)
+
+	ns.UI.ToggleWish(12062)
+	ns.UI.ToggleWish(2675)
+	ns.UI.ToggleWish(18455)
+	check(section() == nil and next(ns.db.wish) == nil, "removing the last wish removes the section")
+	ns.db.wish, ns.db.seen = nil, nil
+end)
+check(ok, "wishlist: " .. tostring(err))
 ns.Store.Remove("Finn Bags")
 
 -- Work order: reagent boxes follow the bags; the mail icon fills the Send

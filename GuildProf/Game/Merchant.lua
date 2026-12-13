@@ -5,6 +5,8 @@ local _, ns = ...
 -- (GuildProfDB.seen). Nothing is removed: a limited item that is sold out
 -- is simply absent from the window.
 --   seen[recipeItemID][npcID] = { name, map (UI map ID), limited, at }
+-- A recipe on the player's wishlist that the merchant sells is announced in
+-- chat, once per vendor and session.
 
 local Merchant = {}
 ns.Merchant = Merchant
@@ -36,6 +38,25 @@ function Merchant.IsRecipeItem(item)
 	return recipeItem(item) ~= nil
 end
 
+Merchant.L = {
+	WISHED = "%s sells %s, on your wishlist.",
+}
+
+-- recipe item -> its recipe
+local recipeOf
+local function wished(main)
+	if not recipeOf then
+		recipeOf = {}
+		for id, item in pairs(ns.RecipeItems or {}) do
+			recipeOf[item] = id
+		end
+	end
+	local wish = ns.db and ns.db.wish
+	return wish and wish[recipeOf[main]] or false
+end
+
+local told = {}  -- "npcID:itemID" -> true once announced
+
 -- Reads the open merchant window. Returns how many recipe items it holds.
 function Merchant.Scan()
 	local db = ns.db
@@ -64,6 +85,11 @@ function Merchant.Scan()
 				at = time(),
 			}
 			found = found + 1
+			if wished(main) and not told[npc .. ":" .. main] then
+				told[npc .. ":" .. main] = true
+				local link = GetMerchantItemLink and GetMerchantItemLink(i)
+				ns.Print(Merchant.L.WISHED:format(type(name) == "string" and name or "?", link or ("item " .. main)))
+			end
 		end
 	end
 	if db.diag then

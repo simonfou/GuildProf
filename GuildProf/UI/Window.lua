@@ -35,6 +35,9 @@ local L = {
 	UNKNOWN_HEADER = "Not known in the guild (%s)",
 	UNKNOWN_HINT = "Recipes taught by an item that no member has learned. Click to fold or unfold",
 	TAUGHT_BY = "Taught by",
+	WISH_HEADER = "Wishlist (%s)",
+	WISH_ADD = "Add to your wishlist",
+	WISH_REMOVE = "Remove from your wishlist",
 	WHERE = "Where to find it",
 	WHERE_CLASSIC = "From Classic data: it may differ on this realm.",
 	WHERE_UNKNOWN = "Not known yet.",
@@ -116,6 +119,7 @@ local filterOwner     -- show only this member's recipes
 local folded = {}     -- skillLine -> true when its member section is folded
 local catFolded = {}  -- categoryID -> true when its recipes are folded
 local unknownOpen     -- true while the "not known in the guild" section is unfolded
+local wishFolded      -- true while the wishlist section is folded
 local docked          -- true while the window sits on the guild frame
 local guildTab
 local linkBox
@@ -786,6 +790,35 @@ local function categories(recipes)
 	return order
 end
 
+-- The player's wishlist: recipes of the selected profession marked with the
+-- star, in the list's order. Saved with the account, not shared.
+local function wishedRecipes()
+	local list = {}
+	local greyAt = ns.RecipeGreyAt or {}
+	local needle = search and search:GetText():lower() or ""
+	for id in pairs(ns.db and ns.db.wish or {}) do
+		local data = recipeData(id)
+		if data and data[1] == selectedProf then
+			local name = recipeName(id)
+			if matches(id, name, needle) then
+				list[#list + 1] = { id = id, name = name, grey = greyAt[id] or 0, wish = true,
+					unknown = #Index.Crafters(id) == 0 and ns.RecipeItems and ns.RecipeItems[id] ~= nil }
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.grey ~= b.grey then return a.grey > b.grey end
+		return a.name < b.name
+	end)
+	return list
+end
+
+function UI.ToggleWish(id)
+	ns.db.wish = ns.db.wish or {}
+	ns.db.wish[id] = not ns.db.wish[id] or nil
+	UI.Refresh()
+end
+
 -- The middle column: a member section, then the recipes by category. Each
 -- row is one of: update, header, member, note, category, recipe.
 local function entries()
@@ -796,6 +829,19 @@ local function entries()
 	end
 	if not selectedProf then
 		return list
+	end
+	-- First: the player's own wishlist for this profession, recipes known
+	-- in the guild or not.
+	local wished = wishedRecipes()
+	if #wished > 0 then
+		list[#list + 1] = { kind = "header", key = "wish",
+			text = (wishFolded and "+ " or "- ") .. L.WISH_HEADER:format(#wished) }
+		if not wishFolded then
+			for _, e in ipairs(wished) do
+				e.kind = "recipe"
+				list[#list + 1] = e
+			end
+		end
 	end
 	local members = Index.Members(selectedProf)
 	list[#list + 1] = { kind = "header", key = "members",
@@ -873,6 +919,10 @@ local function rowEnter(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(L.UNKNOWN_HINT, 1, 0.82, 0, 1, true)
 		GameTooltip:Show()
+	elseif e.kind == "header" and e.key == "wish" then
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(L.FOLD_HINT)
+		GameTooltip:Show()
 	elseif e.kind == "header" and (e.key == "members" or filterOwner) then
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(e.key == "members" and L.FOLD_HINT or L.CLEAR_HINT)
@@ -903,6 +953,8 @@ local function rowClick(self, button)
 	elseif e.kind == "header" then
 		if e.key == "members" then
 			folded[selectedProf] = not folded[selectedProf] or nil
+		elseif e.key == "wish" then
+			wishFolded = not wishFolded or nil
 		elseif e.key == "unknown" then
 			unknownOpen = not unknownOpen or nil
 		else
@@ -934,8 +986,24 @@ local function getRow(i)
 	r.icon = r:CreateTexture(nil, "ARTWORK")
 	r.icon:SetSize(18, 18)
 	r.icon:SetPoint("LEFT", 2, 0)
+	-- The wishlist star of a recipe row: gold when the recipe is on the list.
+	r.star = CreateFrame("Button", nil, r)
+	r.star:SetSize(14, 14)
+	r.star:SetPoint("RIGHT", -2, 0)
+	r.star.tex = r.star:CreateTexture(nil, "ARTWORK")
+	r.star.tex:SetAllPoints()
+	r.star:SetScript("OnClick", function()
+		if r.entry and r.entry.kind == "recipe" then UI.ToggleWish(r.entry.id) end
+	end)
+	r.star:SetScript("OnEnter", function(self)
+		local on = r.entry and ns.db.wish and ns.db.wish[r.entry.id]
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(on and L.WISH_REMOVE or L.WISH_ADD)
+		GameTooltip:Show()
+	end)
+	r.star:SetScript("OnLeave", GameTooltip_Hide)
 	r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	r.count:SetPoint("RIGHT", -4, 0)
+	r.count:SetPoint("RIGHT", -20, 0)
 	r.text = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	r.text:SetJustifyH("LEFT")
 	r.text:SetWordWrap(false)
@@ -959,6 +1027,8 @@ local function refreshList()
 		local r = getRow(i)
 		r.entry = e
 		r.icon:SetShown(e.kind == "recipe")
+		r.star:SetShown(e.kind == "recipe")
+		r.count:SetPoint("RIGHT", e.kind == "recipe" and -20 or -4, 0)
 		r.sel:Hide()
 		r.band:SetShown(e.kind == "category")
 		r.count:SetText("")
@@ -992,6 +1062,8 @@ local function refreshList()
 			r.text:SetTextColor(qualityColor(itemOf(e.id)))
 			r.count:SetText(e.unknown and ("|cffaaaaaa" .. sourceTag(ns.RecipeItems[e.id]) .. "|r")
 				or #Index.Crafters(e.id))
+			r.star.tex:SetAtlas(ns.db.wish and ns.db.wish[e.id] and "auctionhouse-icon-favorite"
+				or "auctionhouse-icon-favorite-off")
 			r.sel:SetShown(e.id == selectedRecipe)
 		end
 		r:Show()
