@@ -90,6 +90,7 @@ GameTooltip_Hide = function() end
 tinsert = table.insert
 date = os.date
 GetTime = function() return clock end
+time = os.time
 GetServerTime = function() return 1800000000 + math.floor(clock) end
 C_Timer = {
 	After = function(sec, fn) timers[#timers + 1] = { at = clock + sec, fn = fn } end,
@@ -651,6 +652,75 @@ ok, err = pcall(function()
 	check(#list == 0, "folded again")
 end)
 check(ok, "unknown recipes: " .. tostring(err))
+
+-- Merchants: a recipe item on sale is remembered with its vendor, and the
+-- detail then says where it was seen, without the note on Classic data.
+-- Other items, secret GUIDs and units that are not creatures leave nothing.
+ok, err = pcall(function()
+	local items = ns.RecipeItems
+	check(items[12062] == 254681 and ns.RecipeSources[254681] == nil, "item 254681 teaches 12062 and has no source in the data")
+	check(ns.RecipeItemAlts[18160] == 7678, "item 18160 is another item for 7678's recipe")
+	local stock = { { 254681, -1 }, { 2589, -1 }, { 18160, 1 } }
+	GetMerchantNumItems = function() return #stock end
+	GetMerchantItemID = function(i) return stock[i][1] end
+	C_MerchantFrame = { GetItemInfo = function(i) return { numAvailable = stock[i][2] } end }
+	local realC, realName = C_Map, UnitName
+	C_Map = {
+		GetBestMapForUnit = function() return 1453 end,
+		GetMapInfo = function(id) return { name = "Map " .. id } end,
+	}
+	UnitName = function(unit) return unit == "npc" and "Tess Threadbare" or realName(unit) end
+	local secret = {}
+	issecretvalue = function(v) return v == secret end
+	UnitGUID = function() return secret end
+	event("MERCHANT_SHOW")
+	check(ns.db.seen == nil, "a secret GUID records nothing")
+	UnitGUID = function() return "Player-1-0000ABCD" end
+	event("MERCHANT_SHOW")
+	check(ns.db.seen == nil, "a unit that is not a creature records nothing")
+	UnitGUID = function() return "Creature-0-4444-0-55-90123-0000ABCDEF" end
+	event("MERCHANT_SHOW")
+	event("MERCHANT_UPDATE")
+	local seen = ns.db.seen
+	check(seen and seen[254681] and seen[254681][90123], "the recipe item is remembered under its vendor")
+	local s = seen[254681][90123]
+	check(s.name == "Tess Threadbare" and s.map == 1453 and s.limited == nil and type(s.at) == "number", "name, map, unlimited stock, time")
+	check(seen[7678] and seen[7678][90123] and seen[7678][90123].limited == true and seen[18160] == nil,
+		"another item for the recipe is kept under the listed item, limited stock noted")
+	check(seen[2589] == nil, "an item that teaches no recipe is ignored")
+	check(ns.db.diag.merchant == "npc 90123 Tess Threadbare: 2 recipe items of 3", "diag.merchant: " .. tostring(ns.db.diag.merchant))
+	runTimers(clock + 1)
+	-- The list row and the detail of the recipe now name the vendor.
+	local row
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == 197 then w:Click() end
+	end
+	for _, r in ipairs(rows()) do
+		local e = r:IsShown() and r.entry
+		if e and e.kind == "header" and e.key == "unknown" and e.text:sub(1, 1) == "+" then r:Click("LeftButton") end
+	end
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "recipe" and r.entry.id == 12062 then row = r end
+	end
+	check(row ~= nil, "12062 is in the unknown section")
+	check(row.count:GetText():find(ns.UI.L.TAG_VENDOR, 1, true), "its row says Vendor: " .. tostring(row.count:GetText()))
+	row:Click("LeftButton")
+	local text
+	for _, w in ipairs(created) do
+		if w._kind == "FontString" and w._shown and type(w._text) == "string" and w._text:find("Sold by", 1, true) then text = w._text end
+	end
+	check(text and text:find("Sold by Tess Threadbare, Map 1453 (", 1, true) and text:find(ns.UI.L.SEEN, 1, true),
+		"the detail names the vendor seen in game: " .. tostring(text))
+	check(text and not text:find(ns.UI.L.WHERE_CLASSIC, 1, true), "no note on Classic data for a vendor seen in game")
+	for _, r in ipairs(rows()) do
+		local e = r:IsShown() and r.entry
+		if e and e.kind == "header" and e.key == "unknown" then r:Click("LeftButton") end
+	end
+	C_Map, UnitName = realC, realName
+	GetMerchantNumItems, GetMerchantItemID, C_MerchantFrame, UnitGUID, issecretvalue = nil, nil, nil, nil, nil
+	ns.db.seen = nil
+end)
+check(ok, "merchants: " .. tostring(err))
 ns.Store.Remove("Finn Bags")
 
 -- Work order: reagent boxes follow the bags; the mail icon fills the Send

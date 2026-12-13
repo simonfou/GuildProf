@@ -22,5 +22,6 @@ Data\Sources.lua
 # Client side.
 UI\Window.lua
 Game\Scan.lua
+Game\Merchant.lua
 Game\Mail.lua
 Game\Main.lua

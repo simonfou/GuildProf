@@ -40,8 +40,7 @@ def category_order(cats, cid):
 
 
 def recipe_items(d, spells):
-    """spell -> item that teaches it: an item with a name, the lowest ID
-    when several teach the same spell."""
+    """spell -> items that teach it, lowest ID first: items with a name."""
     names = {r["ID"]: r["Display_lang"] for r in rows(d, "ItemSparse")}
     effects = {r["ID"]: r["SpellID"] for r in rows(d, "ItemEffect") if r["TriggerType"] == ON_LEARN}
     found = {}
@@ -52,10 +51,8 @@ def recipe_items(d, spells):
             continue
         if any(word in name.split() for word in JUNK_NAMES):
             continue
-        item = int(x["ItemID"])
-        if item < found.get(int(spell), item + 1):
-            found[int(spell)] = item
-    return found
+        found.setdefault(int(spell), []).append(int(x["ItemID"]))
+    return {spell: sorted(items) for spell, items in found.items()}
 
 
 def main():
@@ -120,7 +117,13 @@ def main():
     out.write("-- formula...). Absent: taught by a trainer, or no such item.\n")
     out.write("ns.RecipeItems = {\n")
     for spell in sorted(items):
-        out.write(f"\t[{spell}] = {items[spell]},\n")
+        out.write(f"\t[{spell}] = {items[spell][0]},\n")
+    out.write("}\n\n")
+    out.write("-- Other items that teach the same recipe: [itemID] = the item listed above.\n")
+    out.write("ns.RecipeItemAlts = {\n")
+    for spell in sorted(items):
+        for alt in items[spell][1:]:
+            out.write(f"\t[{alt}] = {items[spell][0]},\n")
     out.write("}\n")
     print(f"{len(recipes)} recipes, {len(by_category)} categories, {len(items)} recipe items", file=sys.stderr)
 

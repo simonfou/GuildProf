@@ -6960,3 +6960,15 @@ ns.RecipeItems = {
 	[1319313] = 286153,
 	[1328948] = 289560,
 }
+
+-- Other items that teach the same recipe: [itemID] = the item listed above.
+ns.RecipeItemAlts = {
+	[18160] = 7678,
+	[228118] = 12720,
+	[20253] = 15742,
+	[227896] = 19216,
+	[227897] = 19217,
+	[227895] = 19329,
+	[229008] = 20732,
+	[229009] = 20733,
+}

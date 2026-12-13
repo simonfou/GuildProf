@@ -46,6 +46,7 @@ local L = {
 	MORE_VENDORS = "+%s more vendors",
 	MORE_CREATURES = "+%s more creatures",
 	LIMITED = "limited stock",
+	SEEN = "seen in game",
 	TAG_VENDOR = "Vendor",
 	TAG_DROP = "Drop",
 	TAG_WORLD = "World drop",
@@ -207,11 +208,16 @@ end
 local CONTINENT_MAP = { [0] = 1415, [1] = 1414 }  -- world map -> its continent's UI map
 local zoneNames = {}
 
--- A place is an instance name or a world point { continent, x, y }: the
--- client names the zone under the point, in its own language.
+-- A place is an instance name, a UI map ID, or a world point
+-- { continent, x, y }: the client names the map, or the zone under the
+-- point, in its own language.
 local function placeName(place)
 	if type(place) == "string" then
 		return place
+	end
+	if type(place) == "number" then
+		local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(place)
+		return info and info.name or nil
 	end
 	if type(place) ~= "table" then
 		return nil
@@ -233,22 +239,35 @@ end
 
 local SHOWN_VENDORS, SHOWN_CREATURES = 4, 3
 
+-- Vendors seen in game by this account, as rows shaped like the data's:
+-- { npcID, name, place, side, limitedStock, seen }.
+local function seenVendors(item)
+	local rows = {}
+	local seen = ns.db and ns.db.seen and ns.db.seen[item]
+	for npc, s in pairs(seen or {}) do
+		rows[#rows + 1] = { npc, s.name or ("#" .. npc), s.map or false, false, s.limited or false, true }
+	end
+	table.sort(rows, function(a, b) return a[2] < b[2] end)
+	return rows
+end
+
+-- Returns the lines and whether any of them comes from the generated data.
 local function sourceLines(item)
 	local lines = {}
-	local src = ns.RecipeSources and ns.RecipeSources[item]
-	if not src then
-		return lines
-	end
-	if src.v then
+	local src = ns.RecipeSources and ns.RecipeSources[item] or {}
+	local fromData = false
+	local list = seenVendors(item)
+	local known = {}
+	for _, v in ipairs(list) do known[v[1]] = true end
+	if src.v or #list > 0 then
 		local group = UnitFactionGroup and UnitFactionGroup("player")
 		local mine = group == "Alliance" and "A" or group == "Horde" and "H" or nil
-		-- The player's own side and neutral vendors first.
-		local list = {}
-		for _, v in ipairs(src.v) do
-			if not v[4] or not mine or v[4] == mine then list[#list + 1] = v end
+		-- Seen in game first, then the player's own side and neutral vendors.
+		for _, v in ipairs(src.v or {}) do
+			if not known[v[1]] and (not v[4] or not mine or v[4] == mine) then list[#list + 1] = v end
 		end
-		for _, v in ipairs(src.v) do
-			if v[4] and mine and v[4] ~= mine then list[#list + 1] = v end
+		for _, v in ipairs(src.v or {}) do
+			if not known[v[1]] and v[4] and mine and v[4] ~= mine then list[#list + 1] = v end
 		end
 		for i, v in ipairs(list) do
 			if i > SHOWN_VENDORS then
@@ -261,6 +280,11 @@ local function sourceLines(item)
 			end
 			if v[5] then
 				notes[#notes + 1] = L.LIMITED
+			end
+			if v[6] then
+				notes[#notes + 1] = "|cff40c040" .. L.SEEN .. "|r"
+			else
+				fromData = true
 			end
 			local zone = placeName(v[3])
 			local text = L.SOLD_BY:format(v[2]) .. (zone and (", " .. zone) or "")
@@ -279,24 +303,31 @@ local function sourceLines(item)
 			names[#names + 1] = c[2] .. (zone and (" (" .. zone .. ")") or "")
 		end
 		lines[#lines + 1] = L.DROPPED_BY:format(table.concat(names, ", "))
+		fromData = true
 		if (src.n or 0) > #names then
 			lines[#lines + 1] = L.MORE_CREATURES:format(src.n - #names)
 		end
 	end
 	if src.w then
 		lines[#lines + 1] = L.WORLD_DROP:format(src.w[1], src.w[2])
+		fromData = true
 	end
 	for i = 1, math.min(src.q and #src.q or 0, 2) do
 		lines[#lines + 1] = L.QUEST:format(src.q[i])
+		fromData = true
 	end
 	if src.o then
 		lines[#lines + 1] = L.FOUND_IN:format(table.concat(src.o, ", "))
+		fromData = true
 	end
-	return lines
+	return lines, fromData
 end
 
 -- One word for a list row: the easiest way to get the item.
 local function sourceTag(item)
+	if ns.db and ns.db.seen and ns.db.seen[item] and next(ns.db.seen[item]) then
+		return L.TAG_VENDOR
+	end
 	local src = ns.RecipeSources and ns.RecipeSources[item]
 	if not src then
 		return ""
@@ -583,10 +614,10 @@ local function refreshDetail()
 			d.taught.text:SetTextColor(qualityColor(item))
 			d.taughtTitle:Show()
 			d.taught:Show()
-			local lines = sourceLines(item)
-			if #lines > 0 then
+			local lines, fromData = sourceLines(item)
+			if fromData then
 				lines[#lines + 1] = "|cff808080" .. L.WHERE_CLASSIC .. "|r"
-			else
+			elseif #lines == 0 then
 				lines[1] = "|cff808080" .. L.WHERE_UNKNOWN .. "|r"
 			end
 			d.where:SetText(table.concat(lines, "\n"))

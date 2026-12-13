@@ -249,6 +249,15 @@ handlers.SPELLS_CHANGED = scanSoon
 -- ITEM_DATA_LOAD_RESULT.
 handlers.GET_ITEM_INFO_RECEIVED = function() ns.UI.RefreshSoon() end
 handlers.ITEM_DATA_LOAD_RESULT = function() ns.UI.RefreshSoon() end
+-- A merchant window: recipe items on sale are remembered with their vendor.
+-- The list fills in after the window opens, hence both events.
+local function merchant()
+	if ns.Merchant.Scan() > 0 then
+		ns.UI.RefreshSoon()
+	end
+end
+handlers.MERCHANT_SHOW = merchant
+handlers.MERCHANT_UPDATE = merchant
 -- Reagent counts and work-order boxes follow the bags.
 handlers.BAG_UPDATE_DELAYED = function() ns.UI.OnBagsChanged() end
 
