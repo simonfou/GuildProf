@@ -105,40 +105,8 @@ addon keeps its own, separate list.
 
 ## Development
 
-A release is the committed addon at the TOC's `## Version`: bump it,
-commit, push, then `python3 -I tools/release.py --publish` builds
-`dist/GuildProf.zip` (the addon folder only), tags `v<version>` and
-creates the GitHub release. Without `--publish` it only builds the zip.
-With the TOC's `## X-Curse-Project-ID` set and a CurseForge author API
-token in `~/.curseforge-token`, `--publish` then uploads the same zip to
-CurseForge for the game version whose API version is the TOC's
-`## Interface` (16001 is 1.60.1), with the commit subjects since the
-previous tag as changelog.
-`--curseforge-check` tests the token and the game version without
-uploading; `--curseforge-only` uploads an already tagged version.
-
-- Testing in game: `python3 -I tools/install.py dev` copies the working
-  tree's addon folder into the AddOns folder named on the first line of
-  `.addons-path` (ignored by git), `release [vX.Y.Z]` puts a released
-  version back, and `status` tells which one is installed. Each install
-  is compared file by file with its source and says whether `/reload` is
-  enough. `dev` refuses a TOC version that has no release tag: every copy
-  announces its version, and the guild would be told it is out.
-- Tests (Lua 5.1): `lua-5.1 tests/run.lua` loads the pure modules
-  (`GuildProf/Core/`) and simulates a guild of 22 players on a virtual
-  clock: convergence, message counts, name learning, a member leaving, a
-  player of another guild, version announcements (`SEED=<n>` varies the
-  timings). `lua-5.1 tests/order.lua` checks the work-order planner on
-  fixed cases and 3000 random bags. `lua-5.1 tests/ui_smoke.lua` runs the
-  whole addon against a fake client: window, recipe order, guild frame
-  tab, a spellbook that loads late, removal of departed members, the
-  update notice, a work order with fake bags and mailbox, reagent links.
-- Recipe data: `GuildProf/Data/Recipes.lua` is generated from the client's
-  DB2 tables (SkillLine, SkillLineAbility, SpellEffect, SpellReagents,
-  TradeSkillCategory) as CSV from wago.tools: recipes, their categories,
-  and the skill at which each turns grey (the list's sort order):
-  `python3 -I tools/gen_recipes.py <csv_dir> <build> > GuildProf/Data/Recipes.lua`.
-  Regenerate after a client patch.
+Tests, in-game testing and the recipe data: [docs/development.md](docs/development.md).
+Design and sync protocol: [docs/design.md](docs/design.md).
 
 ## License
 
