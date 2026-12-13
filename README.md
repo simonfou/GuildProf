@@ -51,12 +51,13 @@ their data.
   window: professions on the left; in the middle, the guild members who
   have the selected profession (skill, recipe count) followed by the
   recipes someone in the guild knows, grouped by category in the
-  profession window's order (with a search box; click a category to fold
-  it); on the right, the selected recipe with its reagents and who can
+  profession window's order, highest level first (with a search box;
+  click a category to fold it); on the right, the selected recipe with its reagents and who can
   craft it.
 - Hover a recipe or reagent for its item tooltip, a member for their
-  skill, recipe count and addon version; shift-click a recipe to link it
-  in chat; click a member to see only their recipes; right-click a member
+  skill, recipe count and addon version; shift-click a recipe or reagent
+  to link it in chat, or with the auction house open, to search for it;
+  click a member to see only their recipes; right-click a member
   or click a crafter to whisper them.
 - **Work order by mail**: at a mailbox, select a recipe, tick the
   reagents you send (ticked by default when your bags hold enough; the

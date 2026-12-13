@@ -45,6 +45,7 @@ def main():
             creates[e["SpellID"]] = (int(e["EffectItemType"]), count)
     wanted = {str(p) for p in PROFESSIONS}
     recipes = {}
+    grey = {}
     for r in rows(d, "SkillLineAbility"):
         spell = r["Spell"]
         if r["SkillLine"] not in wanted or spell not in reagents or spell in recipes:
@@ -58,6 +59,8 @@ def main():
             if rid > 0 and n > 0:
                 entry += [rid, n]
         recipes[int(spell)] = entry
+        if int(r["TrivialSkillLineRankHigh"]) > 0:
+            grey[int(spell)] = int(r["TrivialSkillLineRankHigh"])
         cid = r["TradeSkillCategoryID"]
         if cid in cats:
             by_category.setdefault(cid, []).append(int(spell))
@@ -80,6 +83,12 @@ def main():
         ids = ", ".join(str(s) for s in sorted(by_category[cid]))
         name = lua_str(cats[cid]["Name_lang"])
         out.write(f"\t[{cid}] = {{ {name}, {category_order(cats, cid)}, {ids} }},\n")
+    out.write("}\n\n")
+    out.write("-- [recipeSpellID] = skill at which the recipe turns grey. The profession\n")
+    out.write("-- window sorts a category's recipes by it, highest first. Absent: unknown.\n")
+    out.write("ns.RecipeGreyAt = {\n")
+    for spell in sorted(grey):
+        out.write(f"\t[{spell}] = {grey[spell]},\n")
     out.write("}\n")
     print(f"{len(recipes)} recipes, {len(by_category)} categories", file=sys.stderr)
 

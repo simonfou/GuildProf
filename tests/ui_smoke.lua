@@ -437,6 +437,74 @@ ok, err = pcall(function()
 end)
 check(ok, "detail: " .. tostring(err))
 
+-- Recipe order inside a category: the profession window's, highest grey
+-- level first, then by name; not alphabetical.
+ok, err = pcall(function()
+	local C, greyAt = ns.Codec, ns.RecipeGreyAt
+	local cat = ns.RecipeCategories[2578]
+	local ids = {}
+	for i = 3, #cat do ids[#ids + 1] = cat[i] end
+	check(#ids >= 4, "Bags category has several recipes")
+	ns.Store.Put("Erin Bags", 1800000800, C.EncodeProfs({
+		[197] = { level = 150, max = 150, ids = C.EncodeIDs(ids) },
+	}))
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == 197 then w:Click() end
+	end
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "category" and r.entry.text:sub(1, 1) == "+" then r:Click("LeftButton") end
+	end
+	local shown, current = {}, nil
+	for _, r in ipairs(rows()) do
+		local e = r:IsShown() and r.entry
+		if e and e.kind == "category" then
+			current = e.key
+		elseif e and e.kind == "recipe" and current == 2578 then
+			shown[#shown + 1] = e
+		end
+	end
+	check(#shown == #ids, "every Bags recipe listed (" .. #shown .. "/" .. #ids .. ")")
+	local byName = true
+	for i = 2, #shown do
+		local a, b = shown[i - 1], shown[i]
+		local ga, gb = greyAt[a.id] or 0, greyAt[b.id] or 0
+		check(ga > gb or (ga == gb and a.name <= b.name),
+			("order %s (%s) before %s (%s)"):format(a.id, ga, b.id, gb))
+		if a.name > b.name then byName = false end
+	end
+	check(not byName, "Bags recipes are not in name order")
+	check((greyAt[shown[1].id] or 0) >= (greyAt[shown[#shown].id] or 0), "highest level first")
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry == shown[1] then r:Click("LeftButton") break end
+	end
+end)
+check(ok, "recipe order: " .. tostring(err))
+
+-- Shift-click on a reagent: its item link goes to the client's handler
+-- (chat box, or the auction house search). A plain click links nothing.
+ok, err = pcall(function()
+	local reagent
+	for _, w in ipairs(created) do
+		if rawget(w, "check") and rawget(w, "item") and w:IsShown() then reagent = w break end
+	end
+	check(reagent ~= nil, "a reagent row is shown")
+	local realInfo, realMod, realHandle = C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick
+	local linked
+	C_Item.GetItemInfo = function(id) return "Item " .. id, "|Hitem:" .. id .. "|h[Item " .. id .. "]|h" end
+	HandleModifiedItemClick = function(link)
+		if IsModifiedClick("CHATLINK") then linked = link return true end
+		return false
+	end
+	reagent:Click("LeftButton")
+	check(linked == nil, "a plain click links nothing")
+	IsModifiedClick = function(what) return what == "CHATLINK" end
+	reagent:Click("LeftButton")
+	C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick = realInfo, realMod, realHandle
+	check(linked == "|Hitem:" .. reagent.item .. "|h[Item " .. reagent.item .. "]|h", "shift-click links the reagent: " .. tostring(linked))
+end)
+check(ok, "reagent link: " .. tostring(err))
+ns.Store.Remove("Erin Bags")
+
 -- Work order: reagent boxes follow the bags; the mail icon fills the Send
 -- Mail tab, attaches whole stacks at once and a split once it lands.
 ok, err = pcall(function()

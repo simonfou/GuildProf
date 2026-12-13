@@ -31,6 +31,7 @@ local L = {
 	MORE = "+%s more",
 	NO_GUILD = "Not in a guild",
 	CRAFTER_HINT = "Click to whisper",
+	LINK_HINT = "Shift-click: link in chat, or search the auction house",
 	SYNC = "Sync now",
 	SYNC_HINT = "Rescan own professions and ask the guild for updates",
 	MEMBERS = "%s members shared",
@@ -154,12 +155,28 @@ local function showRecipeTooltip(owner, id)
 	else
 		GameTooltip:SetSpellByID(id)
 	end
+	GameTooltip:AddLine(L.LINK_HINT, 0.6, 0.6, 0.6, true)
 	GameTooltip:Show()
+end
+
+-- A modified click on an item: the client inserts the link into the open
+-- chat box, or with the auction house open, searches for the item.
+local function itemLink(item)
+	local link = select(2, C_Item.GetItemInfo(item))
+	if not link then
+		C_Item.RequestLoadItemDataByID(item)
+	end
+	return link
+end
+
+local function linkItem(item)
+	local link = itemLink(item)
+	return link and HandleModifiedItemClick and HandleModifiedItemClick(link)
 end
 
 local function linkRecipe(id)
 	local item = itemOf(id)
-	local link = item > 0 and select(2, C_Item.GetItemInfo(item))
+	local link = item > 0 and itemLink(item)
 	if not link and C_Spell.GetSpellLink then
 		link = C_Spell.GetSpellLink(id)
 	end
@@ -266,9 +283,13 @@ local function buildDetail(parent)
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:SetItemByID(self.item)
+			GameTooltip:AddLine(L.LINK_HINT, 0.6, 0.6, 0.6, true)
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", GameTooltip_Hide)
+		b:SetScript("OnClick", function(self)
+			if self.item then linkItem(self.item) end
+		end)
 		d.reagents[i] = b
 	end
 
@@ -433,6 +454,7 @@ end
 
 local function filteredRecipes()
 	local list = {}
+	local greyAt = ns.RecipeGreyAt or {}
 	if not selectedProf then
 		return list
 	end
@@ -441,12 +463,15 @@ local function filteredRecipes()
 		if not filterOwner or craftedBy(id, filterOwner) then
 			local name = recipeName(id)
 			if matches(id, name, needle) then
-				list[#list + 1] = { id = id, name = name, min = (recipeData(id) or {})[2] or 0 }
+				list[#list + 1] = { id = id, name = name, grey = greyAt[id] or 0 }
 			end
 		end
 	end
+	-- The profession window's order: highest skill first, by the level at
+	-- which a recipe turns grey (its required skill is 1 in the data for
+	-- nearly every recipe). Unknown levels come last.
 	table.sort(list, function(a, b)
-		if a.min ~= b.min then return a.min > b.min end
+		if a.grey ~= b.grey then return a.grey > b.grey end
 		return a.name < b.name
 	end)
 	return list
