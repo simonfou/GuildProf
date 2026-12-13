@@ -37,9 +37,9 @@ it up to date. To install by hand:
 
 **Update** (the CurseForge app does this on its own): delete the old
 `AddOns\GuildProf` folder, then repeat steps 1, 3 and 4. Shared data is
-kept in the game's `WTF` folder and survives updates. When a guild member runs a newer version, GuildProf says so in
-chat and at the top of its window; `/gp update` shows the download link,
-ready to copy.
+kept in the game's `WTF` folder and survives updates. When a guild
+member runs a newer version, GuildProf says so in chat and at the top of
+its window; `/gp update` shows the download link, ready to copy.
 
 **Requirements**: every guild member who wants to share runs the addon.
 Forever trial accounts cannot send addon messages, so they cannot share
@@ -52,8 +52,8 @@ their data.
   have the selected profession (skill, recipe count) followed by the
   recipes someone in the guild knows, grouped by category in the
   profession window's order, highest level first (with a search box;
-  click a category to fold it); on the right, the selected recipe with its reagents and who can
-  craft it.
+  click a category to fold it); on the right, the selected recipe with
+  its reagents and who can craft it, online members first.
 - Hover a recipe or reagent for its item tooltip, a member for their
   skill, recipe count and addon version; shift-click a recipe or reagent
   to link it in chat, or with the auction house open, to search for it;
@@ -87,15 +87,17 @@ their data.
   roster looks incomplete, or when most records would go at once.
 - Two members who both missed a change while offline get it at the next
   login or **Sync now** of either one.
+- The auction house search takes items only: shift-clicking a recipe
+  that creates no item (an enchantment, for example) does nothing there.
 
 ## How sharing works
 
 Each character owns one record (levels and recipe IDs, about 2 bytes per
 recipe) with a revision number; the newest revision wins. A login sends
 the addon version and a single digest of everything the player knows;
-when the digest matches, nothing else is sent. When it differs, one guild member answers and the two
-compare per-bucket digests by whisper, then exchange only the records that
-differ. Details and measured message counts: [docs/design.md](docs/design.md).
+when the digest matches, nothing else is sent. When it differs, one guild
+member answers and the two compare per-bucket digests by whisper, then
+exchange only the records that differ. Details and measured message counts: [docs/design.md](docs/design.md).
 
 Everything stays within the guild: messages go on the guild channel, and
 whispers count only from players heard there. Another guild using the
@@ -128,12 +130,13 @@ uploading; `--curseforge-only` uploads an already tagged version.
   player of another guild, version announcements (`SEED=<n>` varies the
   timings). `lua-5.1 tests/order.lua` checks the work-order planner on
   fixed cases and 3000 random bags. `lua-5.1 tests/ui_smoke.lua` runs the
-  whole addon against a fake client: window, guild frame tab, a spellbook
-  that loads late, removal of departed members, the update notice, a work
-  order with fake bags and mailbox.
+  whole addon against a fake client: window, recipe order, guild frame
+  tab, a spellbook that loads late, removal of departed members, the
+  update notice, a work order with fake bags and mailbox, reagent links.
 - Recipe data: `GuildProf/Data/Recipes.lua` is generated from the client's
   DB2 tables (SkillLine, SkillLineAbility, SpellEffect, SpellReagents,
-  TradeSkillCategory) as CSV from wago.tools:
+  TradeSkillCategory) as CSV from wago.tools: recipes, their categories,
+  and the skill at which each turns grey (the list's sort order):
   `python3 -I tools/gen_recipes.py <csv_dir> <build> > GuildProf/Data/Recipes.lua`.
   Regenerate after a client patch.
 
