@@ -36,6 +36,9 @@ local L = {
 	UNKNOWN_HINT = "Recipes taught by an item that no member has learned. Click to fold or unfold",
 	TAUGHT_BY = "Taught by",
 	WISH_HEADER = "Wishlist (%s)",
+	WISH_TAB = "Wishlist",
+	WISH_TAB_HINT = "Every recipe marked with the star, by profession",
+	WISH_EMPTY = "Nothing yet: click the star of a recipe to add it.",
 	WISH_ADD = "Add to your wishlist",
 	WISH_REMOVE = "Remove from your wishlist",
 	WHERE = "Where to find it",
@@ -120,6 +123,7 @@ local folded = {}     -- skillLine -> true when its member section is folded
 local catFolded = {}  -- categoryID -> true when its recipes are folded
 local unknownOpen     -- true while the "not known in the guild" section is unfolded
 local wishFolded      -- true while the wishlist section is folded
+local WISH = "wish"   -- selectedProf while the wishlist entry of the left column is open
 local docked          -- true while the window sits on the guild frame
 local guildTab
 local linkBox
@@ -790,15 +794,15 @@ local function categories(recipes)
 	return order
 end
 
--- The player's wishlist: recipes of the selected profession marked with the
--- star, in the list's order. Saved with the account, not shared.
-local function wishedRecipes()
+-- The player's wishlist: recipes of one profession marked with the star,
+-- in the list's order. Saved with the account, not shared.
+local function wishedRecipes(sl)
 	local list = {}
 	local greyAt = ns.RecipeGreyAt or {}
 	local needle = search and search:GetText():lower() or ""
 	for id in pairs(ns.db and ns.db.wish or {}) do
 		local data = recipeData(id)
-		if data and data[1] == selectedProf then
+		if data and data[1] == sl then
 			local name = recipeName(id)
 			if matches(id, name, needle) then
 				list[#list + 1] = { id = id, name = name, grey = greyAt[id] or 0, wish = true,
@@ -830,9 +834,35 @@ local function entries()
 	if not selectedProf then
 		return list
 	end
+	if selectedProf == WISH then
+		-- The wishlist entry: every wished recipe, one foldable group per
+		-- profession, in the left column's order.
+		local any
+		for _, group in ipairs({ ns.CRAFTING, ns.GATHERING }) do
+			for _, sl in ipairs(group) do
+				local wished = wishedRecipes(sl)
+				if #wished > 0 then
+					any = true
+					local key = WISH .. sl
+					list[#list + 1] = { kind = "category", key = key, count = #wished,
+						text = (catFolded[key] and "+ " or "- ") .. ns.ProfName(sl) }
+					if not catFolded[key] then
+						for _, e in ipairs(wished) do
+							e.kind = "recipe"
+							list[#list + 1] = e
+						end
+					end
+				end
+			end
+		end
+		if not any then
+			list[#list + 1] = { kind = "note", text = L.WISH_EMPTY }
+		end
+		return list
+	end
 	-- First: the player's own wishlist for this profession, recipes known
 	-- in the guild or not.
-	local wished = wishedRecipes()
+	local wished = wishedRecipes(selectedProf)
 	if #wished > 0 then
 		list[#list + 1] = { kind = "header", key = "wish",
 			text = (wishFolded and "+ " or "- ") .. L.WISH_HEADER:format(#wished) }
@@ -1079,7 +1109,12 @@ end
 local function refreshProfessions()
 	for _, b in ipairs(profButtons) do
 		local n = #Index.Members(b.sl)
-		b.text:SetText(ns.ProfName(b.sl) .. "  |cffaaaaaa" .. n .. "|r")
+		local name = ns.ProfName(b.sl)
+		if b.sl == WISH then
+			n, name = 0, L.WISH_TAB
+			for _ in pairs(ns.db.wish or {}) do n = n + 1 end
+		end
+		b.text:SetText(name .. "  |cffaaaaaa" .. n .. "|r")
 		b.sel:SetShown(b.sl == selectedProf)
 		if n > 0 then
 			b.text:SetTextColor(1, 0.82, 0)
@@ -1111,14 +1146,15 @@ local function build()
 	tinsert(UISpecialFrames, "GuildProfFrame")
 
 	profButtons = {}
-	local order = {}
+	-- The wishlist first, then the crafting and the gathering professions,
+	-- a small gap between the three.
+	local order = { WISH }
 	for _, sl in ipairs(ns.CRAFTING) do order[#order + 1] = sl end
 	for _, sl in ipairs(ns.GATHERING) do order[#order + 1] = sl end
 	for i, sl in ipairs(order) do
 		local b = CreateFrame("Button", nil, frame)
 		b:SetSize(160, 24)
-		-- A small gap sets the gathering professions apart.
-		local gap = i > #ns.CRAFTING and 8 or 0
+		local gap = (i > 1 and 8 or 0) + (i > 1 + #ns.CRAFTING and 8 or 0)
 		b:SetPoint("TOPLEFT", 12, -32 - (i - 1) * 26 - gap)
 		b.sl = sl
 		b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
@@ -1134,8 +1170,13 @@ local function build()
 		end)
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetText(ns.ProfName(self.sl))
-			GameTooltip:AddLine(L.PROF_COUNTS:format(#Index.Members(self.sl), #Index.Recipes(self.sl)), 1, 1, 1)
+			if self.sl == WISH then
+				GameTooltip:SetText(L.WISH_TAB)
+				GameTooltip:AddLine(L.WISH_TAB_HINT, 1, 1, 1, true)
+			else
+				GameTooltip:SetText(ns.ProfName(self.sl))
+				GameTooltip:AddLine(L.PROF_COUNTS:format(#Index.Members(self.sl), #Index.Recipes(self.sl)), 1, 1, 1)
+			end
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", GameTooltip_Hide)

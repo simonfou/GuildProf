@@ -811,9 +811,42 @@ ok, err = pcall(function()
 		"announced once: " .. #out .. " " .. tostring(out[1]))
 	runTimers(clock + 1)
 
+	-- The wishlist entry of the left column: every wish, grouped by profession.
+	local tab
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == "wish" then tab = w end
+	end
+	check(tab ~= nil and tab.text:GetText():find("^Wishlist  .*3"), "the entry counts every wish: " .. tostring(tab and tab.text:GetText()))
+	tab._scripts.OnEnter(tab)
+	tab:Click()
+	local groups, under, current = {}, {}, nil
+	for _, r in ipairs(rows()) do
+		local e = r:IsShown() and r.entry
+		if e and e.kind == "category" then
+			current = e.text:sub(3)
+			groups[#groups + 1] = current .. ":" .. e.count
+		elseif e and e.kind == "recipe" then
+			under[e.id] = current
+		elseif e then
+			check(e.kind == "update", "only groups and recipes in the wishlist entry: " .. e.kind)
+		end
+	end
+	check(table.concat(groups, ",") == "Blacksmithing:1,Tailoring:2", "one group per profession, in the column's order: " .. table.concat(groups, ","))
+	check(under[2675] == "Blacksmithing" and under[18455] == "Tailoring" and under[12062] == "Tailoring", "recipes under their profession")
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "recipe" and r.entry.id == 2675 then r:Click("LeftButton") r.star:Click("LeftButton") break end
+	end
+	check(ns.db.wish[2675] == nil, "the star removes a wish from there too")
 	ns.UI.ToggleWish(12062)
-	ns.UI.ToggleWish(2675)
 	ns.UI.ToggleWish(18455)
+	local note
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "note" then note = r.entry.text end
+	end
+	check(note == ns.UI.L.WISH_EMPTY, "an empty wishlist says how to fill it")
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == 197 then w:Click() end
+	end
 	check(section() == nil and next(ns.db.wish) == nil, "removing the last wish removes the section")
 	ns.db.wish, ns.db.seen = nil, nil
 end)
