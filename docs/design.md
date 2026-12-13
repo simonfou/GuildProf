@@ -233,10 +233,10 @@ First `/console scriptErrors 1`, then a full game restart for a first install; `
 | GP2 | Open the player's own profession window on a profession tab | debug line `scanned <skillLine> <n> recipes` | confirmed; the frame opens on a book page, the scan starts once a profession **tab** is clicked |
 | GP3 | `/run local a,b=GetProfessions() print("GP3",a and select(7,GetProfessionInfo(a)),b and select(7,GetProfessionInfo(b)))` | base skill lines such as 171, 164 | confirmed |
 | GP4 | `/run local n,_,_,_,_,_,_,_,o=GetGuildRosterInfo(1) print("GP4",n,o,GetNumGuildMembers())` | a name, true/false, the member count; the name format matters (also in `diag.roster` after a `/reload`) | confirmed: `First Surname`, the same form as the addon sender; 20 of 20 members listed, the player found. The online flag is not checked yet |
-| GP5 | `/run print("GP5",C_TradeSkillUI.GetTradeSkillDisplayName(164),C_TradeSkillUI.GetTradeSkillDisplayName(333))` | localized names, also for professions the player lacks | open |
+| GP5 | `/run print("GP5",C_TradeSkillUI.GetTradeSkillDisplayName(164),C_TradeSkillUI.GetTradeSkillDisplayName(333))` | localized names, also for professions the player lacks | not run: without a name, the window uses built-in English names |
 | GP6 | With the profession window open: `/run local T=C_TradeSkillUI print("GP6",T.GetAllRecipeIDs and #T.GetAllRecipeIDs(),#T.GetFilteredRecipeIDs(),T.GetBaseProfessionInfo().professionID,T.GetChildProfessionInfo().professionID)` | two counts, base id (171...) and child id (2937...) | confirmed: child `professionID` is 0, `GetAllRecipeIDs` returns the whole profession |
 | GP7 | `/run print("GP7",GuildProfCharDB.me,UnitFullName("player"))` | the server's form of the name next to the client's | confirmed: `First Surname`, space-joined |
-| GP8 | `/gp` | the window; hover a recipe for its tooltip, click it for reagents and crafters | open |
+| GP8 | `/gp` | the window; hover a recipe for its tooltip, click it for reagents and crafters | confirmed |
 | GP9 | Two guild members with the addon | each sees the other's recipes | confirmed; sync felt slow, delays shortened since |
 | GP10 | `/reload`, then read `GuildProfDB.diag.basic` | per profession: `IsSpellKnown n, window n, both n` with matching counts | confirmed: 51/51/51, 24/24/24, 17/17/17, 1/1/1 |
 | GP11 | Open the guild frame | a GuildProf tab under the guild tabs; clicking it shows the window over the guild frame; Roster takes it back | confirmed |
