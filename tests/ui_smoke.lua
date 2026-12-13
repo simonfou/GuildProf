@@ -505,6 +505,30 @@ end)
 check(ok, "reagent link: " .. tostring(err))
 ns.Store.Remove("Erin Bags")
 
+-- A reagent whose item is not cached shows "..." until the client loads it:
+-- ITEM_DATA_LOAD_RESULT, the answer to RequestLoadItemDataByID, redraws it.
+ok, err = pcall(function()
+	local reagent
+	for _, w in ipairs(created) do
+		if rawget(w, "check") and rawget(w, "item") and w:IsShown() then reagent = w break end
+	end
+	check(reagent ~= nil, "a reagent row is shown")
+	local realName, item = C_Item.GetItemNameByID, reagent.item
+	local loaded
+	C_Item.GetItemNameByID = function(id)
+		if id == item and not loaded then return nil end
+		return realName(id)
+	end
+	ns.UI.Refresh()
+	check(reagent.text:GetText():find("^%.%.%. x"), "uncached reagent shows ...: " .. tostring(reagent.text:GetText()))
+	loaded = true
+	event("ITEM_DATA_LOAD_RESULT", item, true)
+	runTimers(clock + 1)
+	C_Item.GetItemNameByID = realName
+	check(reagent.text:GetText():find("^Item " .. item .. " x"), "name shown once loaded: " .. tostring(reagent.text:GetText()))
+end)
+check(ok, "reagent name load: " .. tostring(err))
+
 -- Work order: reagent boxes follow the bags; the mail icon fills the Send
 -- Mail tab, attaches whole stacks at once and a split once it lands.
 ok, err = pcall(function()

@@ -244,7 +244,11 @@ handlers.NEW_RECIPE_LEARNED = scanSoon
 -- The spellbook finished loading or changed.
 handlers.SPELLS_CHANGED = scanSoon
 
+-- Item names and qualities that were not cached: GetItemInfo's queries end
+-- with GET_ITEM_INFO_RECEIVED, RequestLoadItemDataByID's with
+-- ITEM_DATA_LOAD_RESULT.
 handlers.GET_ITEM_INFO_RECEIVED = function() ns.UI.RefreshSoon() end
+handlers.ITEM_DATA_LOAD_RESULT = function() ns.UI.RefreshSoon() end
 -- Reagent counts and work-order boxes follow the bags.
 handlers.BAG_UPDATE_DELAYED = function() ns.UI.OnBagsChanged() end
 
