@@ -1,8 +1,10 @@
 local _, ns = ...
 
--- The player's own wishlist: the recipes this character wants to learn.
--- It is the character's record in the wishlist table, so the guild sees
--- it. A recipe leaves the list when the character learns it.
+-- The player's own wishlist: recipes no guild member knows that this
+-- character would learn. It is the character's record in the wishlist
+-- table, so the guild sees it. A wish only counts while nobody in the
+-- guild knows the recipe: once a member does, it leaves the player's list
+-- and other members' wishes for it are no longer shown.
 -- The tooltip of an item that teaches a wished recipe names who wishes
 -- it, and so does a chat line when such an item comes up for a loot roll.
 
@@ -12,7 +14,7 @@ ns.Wishes = Wishes
 
 local L = {
 	FULL = "The wishlist holds %s recipes at most.",
-	LEARNED = "%s learned: removed from your wishlist.",
+	LEARNED = "%s is now known in the guild: removed from your wishlist.",
 	WANTED = "GuildProf: on the wishlist of %s",
 	ROLL = "%s is on the wishlist of %s.",
 	YOU = "you",
@@ -45,14 +47,21 @@ function Wishes.Has(id)
 	return Wishes.Mine()[id] == true
 end
 
--- Whether this character knows the recipe, from its own record.
-function Wishes.Knows(id)
-	for _, owner in ipairs(Index.Crafters(id)) do
-		if owner == ns.me then
-			return true
+-- Whether a recipe can be wished: no guild member knows it.
+function Wishes.Open(id)
+	return #Index.Crafters(id) == 0
+end
+
+-- Every wished recipe nobody knows yet, the player's or another member's,
+-- as a set.
+function Wishes.All()
+	local open = {}
+	for id in pairs(Wish.All()) do
+		if Wishes.Open(id) then
+			open[id] = true
 		end
 	end
-	return false
+	return open
 end
 
 function Wishes.Toggle(id)
@@ -74,11 +83,11 @@ function Wishes.Toggle(id)
 	ns.Sync.SetWish(list)
 end
 
--- Takes the recipes the character has learned off its list.
+-- Takes the recipes a guild member now knows off the player's list.
 function Wishes.Prune()
 	local list, learned = {}, {}
 	for id in pairs(Wishes.Mine()) do
-		if Wishes.Knows(id) then
+		if not Wishes.Open(id) then
 			learned[#learned + 1] = id
 		else
 			list[#list + 1] = id
@@ -94,9 +103,13 @@ function Wishes.Prune()
 	end
 end
 
--- Whether the player wishes the recipe, and the other members who do.
+-- Whether the player wishes the recipe, and the other members who do;
+-- nobody once a member knows it.
 function Wishes.WantedBy(id)
 	local others = {}
+	if not Wishes.Open(id) then
+		return false, others
+	end
 	for _, owner in ipairs(Wish.Wanters(id)) do
 		if owner ~= ns.me then
 			others[#others + 1] = owner

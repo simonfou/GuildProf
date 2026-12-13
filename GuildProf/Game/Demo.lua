@@ -23,25 +23,17 @@ local function pick(list, k, n)
 	return list[math.floor((k - 0.5) * #list / n) + 1]
 end
 
--- Recipes a member can craft, and recipes an item teaches that nobody knows.
-local function pools()
-	local known, unknown = {}, {}
-	for _, sl in ipairs(ns.CRAFTING) do
-		for _, id in ipairs(ns.Index.Recipes(sl)) do
-			if ns.Recipes[id] then
-				known[#known + 1] = id
-			end
-		end
-	end
+-- Recipes an item teaches that nobody in the guild knows.
+local function pool()
+	local unknown = {}
 	for id in pairs(ns.RecipeItems or {}) do
 		local data = ns.Recipes[id]
 		if data and ns.IsTracked(data[1]) and #ns.Index.Crafters(id) == 0 then
 			unknown[#unknown + 1] = id
 		end
 	end
-	table.sort(known)
 	table.sort(unknown)
-	return known, unknown
+	return unknown
 end
 
 local function receive(sender, rev, ids)
@@ -69,20 +61,19 @@ function Demo.Toggle()
 	for k = 1, math.min(MEMBERS, #others) do
 		members[k] = pick(others, k, math.min(MEMBERS, #others))
 	end
-	local known, unknown = pools()
-	local function K(k) return pick(known, k, PICKS) end
+	local unknown = pool()
 	local function U(k) return pick(unknown, k, PICKS) end
 	local own = {}
 	for id in pairs(ns.Wishes.Mine()) do own[#own + 1] = id end
 	table.sort(own)
-	local shared = U(6) or K(6)
-	-- One recipe wanted by two members, one the player wants too, known and
-	-- unknown recipes, and a list its owner emptied afterwards.
+	local shared = U(6)
+	-- One recipe wanted by two members, one the player wants too, and a
+	-- list its owner emptied afterwards.
 	local lists = {
-		{ { K(1), K(2), U(1), shared } },
-		{ { shared, U(2), K(3) } },
-		{ { K(4), U(3), U(4), own[1] } },
-		{ { K(5), U(5) }, {} },
+		{ { U(1), U(2), shared } },
+		{ { shared, U(3) } },
+		{ { U(4), U(5), own[1] } },
+		{ { U(1), U(5) }, {} },
 	}
 	-- Hearing a member on the guild channel changes what the session
 	-- accepts from them: a sample must not.

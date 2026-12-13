@@ -65,11 +65,18 @@ function ns.OnNewerVersion(v)
 	ns.UI.RefreshSoon()
 end
 
+local prunePlanned
+
 function ns.OnRecordChanged(owner)
 	ns.Debug("record", owner)
-	-- A recipe the character just learned leaves its wishlist.
-	if owner ~= nil and owner == ns.me then
-		ns.Wishes.Prune()
+	-- A recipe a member now knows leaves the player's wishlist; a sync
+	-- brings many records at once, so this waits for them.
+	if not prunePlanned then
+		prunePlanned = true
+		C_Timer.After(1, function()
+			prunePlanned = false
+			ns.Wishes.Prune()
+		end)
 	end
 	ns.UI.RefreshSoon()
 end

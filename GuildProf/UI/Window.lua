@@ -44,7 +44,7 @@ local L = {
 	WISH_EMPTY = "Nothing yet: click the star of a recipe to add it.",
 	WISH_ADD = "Add to your wishlist",
 	WISH_REMOVE = "Remove from your wishlist",
-	WISH_HINT = "Recipes you want to learn. Guild members see your list.",
+	WISH_HINT = "For recipes nobody in the guild knows yet. Guild members see your list.",
 	WHERE = "Where to find it",
 	WHERE_CLASSIC = "From Classic data: it may differ on this realm.",
 	WHERE_UNKNOWN = "Not known yet.",
@@ -851,7 +851,7 @@ local function wishedRecipes(sl, everyone)
 	local list = {}
 	local greyAt = ns.RecipeGreyAt or {}
 	local needle = search and search:GetText():lower() or ""
-	for id in pairs(everyone and ns.Wish.All() or ns.Wishes.Mine()) do
+	for id in pairs(everyone and ns.Wishes.All() or ns.Wishes.Mine()) do
 		local data = recipeData(id)
 		if data and data[1] == sl then
 			local name = recipeName(id)
@@ -1116,8 +1116,8 @@ local function refreshList()
 		local r = getRow(i)
 		r.entry = e
 		r.icon:SetShown(e.kind == "recipe")
-		-- The star: on recipes the character has yet to learn.
-		r.star:SetShown(e.kind == "recipe" and (ns.Wishes.Has(e.id) or not ns.Wishes.Knows(e.id)))
+		-- The star: on recipes no guild member knows.
+		r.star:SetShown(e.kind == "recipe" and (ns.Wishes.Has(e.id) or ns.Wishes.Open(e.id)))
 		r.count:SetPoint("RIGHT", e.kind == "recipe" and -20 or -4, 0)
 		r.sel:Hide()
 		r.band:SetShown(e.kind == "category")
@@ -1195,7 +1195,7 @@ local function refreshProfessions()
 		local n, name
 		if b.sl == WISH then
 			n, name = 0, L.WISH_TAB
-			for _ in pairs(ns.Wish.All()) do n = n + 1 end
+			for _ in pairs(ns.Wishes.All()) do n = n + 1 end
 		else
 			n, name = #Index.Members(b.sl), ns.ProfName(b.sl)
 		end

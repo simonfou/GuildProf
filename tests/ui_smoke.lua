@@ -750,8 +750,8 @@ check(ok, "merchants: " .. tostring(err))
 
 -- Wishlist: the star of a recipe row puts the recipe in a section at the
 -- top of its profession's list and in the character's own wishlist record;
--- only recipes the character has yet to learn carry the star; a merchant
--- that sells a wished recipe is announced once.
+-- only recipes no guild member knows carry the star; a merchant that sells
+-- a wished recipe is announced once.
 ok, err = pcall(function()
 	for _, w in ipairs(created) do
 		if rawget(w, "sl") == 197 then w:Click() end
@@ -781,18 +781,23 @@ ok, err = pcall(function()
 	end
 	unfold()
 	check(section() == nil and ns.Wish.Get(ns.me) == nil, "no wishlist section while nothing is wished")
-	local known = row(18455)
-	check(known ~= nil and known.star:IsShown(), "a recipe the character does not know carries the star")
-	check(row(2963) ~= nil and not row(2963).star:IsShown(), "a recipe the character knows does not")
+	-- Two more recipes an item teaches and nobody knows: Tailoring, Blacksmithing.
+	local cloth, smithing
+	for id in pairs(ns.RecipeItems) do
+		local sl = ns.Recipes[id] and ns.Recipes[id][1]
+		if #ns.Index.Crafters(id) == 0 and id ~= 12062 then
+			if sl == 197 and (not cloth or id < cloth) then cloth = id end
+			if sl == 164 and (not smithing or id < smithing) then smithing = id end
+		end
+	end
+	local known = row(cloth)
+	check(known ~= nil and known.star:IsShown(), "a recipe nobody in the guild knows carries the star")
+	check(row(18455) ~= nil and not row(18455).star:IsShown(), "a recipe another member knows does not")
+	check(row(2963) ~= nil and not row(2963).star:IsShown(), "nor one the character knows")
 	known.star._scripts.OnEnter(known.star)
 	known.star:Click("LeftButton")
-	check(ns.Wishes.Has(18455) and ns.Codec.DecodeIDs(ns.Wish.Get(ns.me).data)[1] == 18455,
+	check(ns.Wishes.Has(cloth) and ns.Codec.DecodeIDs(ns.Wish.Get(ns.me).data)[1] == cloth,
 		"the star puts the recipe in the character's wishlist record")
-	-- A Blacksmithing recipe the character does not know.
-	local smithing
-	for id, data in pairs(ns.Recipes) do
-		if data[1] == 164 and id ~= 2672 and id ~= 2675 and (not smithing or id < smithing) then smithing = id end
-	end
 	ns.UI.ToggleWish(12062)
 	ns.UI.ToggleWish(smithing)
 	local header, list, order = section()
@@ -800,12 +805,12 @@ ok, err = pcall(function()
 	check(#list == 2 and header.entry.text == "- Wishlist (2)", "only this profession's wishes: " .. header.entry.text)
 	local byId = {}
 	for _, r in ipairs(list) do byId[r.entry.id] = r end
-	check(byId[18455] and byId[18455].count:GetText() == 1 and not byId[18455].entry.unknown, "a known recipe shows its crafters")
-	check(byId[12062] and byId[12062].entry.unknown, "an unknown one is marked so")
+	check(byId[cloth] and byId[cloth].entry.unknown and byId[12062] and byId[12062].entry.unknown, "both marked as unknown in the guild")
 	for _, r in ipairs(rows()) do
 		local e = r:IsShown() and r.entry
 		if e then
-			check(r.star:IsShown() == (e.kind == "recipe" and (e.id ~= 2963 or false)), "stars on recipe rows only: " .. e.kind)
+			check(r.star:IsShown() == (e.kind == "recipe" and #ns.Index.Crafters(e.id) == 0),
+				"stars only on recipes nobody knows: " .. e.kind .. " " .. tostring(e.id))
 		end
 	end
 	header:Click("LeftButton")
@@ -854,13 +859,13 @@ ok, err = pcall(function()
 		end
 	end
 	check(table.concat(groups, ",") == "Blacksmithing:1,Tailoring:2", "one group per profession, in the column's order: " .. table.concat(groups, ","))
-	check(under[smithing] == "Blacksmithing" and under[18455] == "Tailoring" and under[12062] == "Tailoring", "recipes under their profession")
+	check(under[smithing] == "Blacksmithing" and under[cloth] == "Tailoring" and under[12062] == "Tailoring", "recipes under their profession")
 	for _, r in ipairs(rows()) do
 		if r:IsShown() and r.entry.kind == "recipe" and r.entry.id == smithing then r:Click("LeftButton") r.star:Click("LeftButton") break end
 	end
 	check(not ns.Wishes.Has(smithing), "the star removes a wish from there too")
 	ns.UI.ToggleWish(12062)
-	ns.UI.ToggleWish(18455)
+	ns.UI.ToggleWish(cloth)
 	local note
 	for _, r in ipairs(rows()) do
 		if r:IsShown() and r.entry.kind == "note" then note = r.entry.text end
@@ -889,26 +894,40 @@ ok, err = pcall(function()
 	check(not ns.Wishes.Has(many[1]) and ns.Wishes.Has(many[2]), "and still lets one go")
 	ns.Sync.SetWish({})
 
-	-- Learning a wished recipe takes it off the list, with a chat line.
-	ns.UI.ToggleWish(18455)
+	-- A wish ends when a guild member knows the recipe: the character
+	-- learning it, or another member's record arriving with it.
+	ns.UI.ToggleWish(cloth)
 	ns.UI.ToggleWish(12062)
 	local unlearned = ns.Store.Get(ns.me).data
-	spellbook[18455] = true
+	spellbook[cloth] = true
 	out = {}
 	print = function(...) out[#out + 1] = table.concat({ ... }, " ") end
 	event("NEW_RECIPE_LEARNED")
-	runTimers(clock + 3)
+	runTimers(clock + 4)
 	print = realPrint
-	check(not ns.Wishes.Has(18455) and ns.Wishes.Has(12062), "a learned recipe leaves the wishlist, the others stay")
-	check(#out == 1 and out[1]:find("Spell 18455 learned: removed from your wishlist.", 1, true), "said once: " .. tostring(out[1]))
-	check(row(18455) ~= nil and not row(18455).star:IsShown(), "and its row loses the star")
+	check(not ns.Wishes.Has(cloth) and ns.Wishes.Has(12062), "a learned recipe leaves the wishlist, the others stay")
+	check(#out == 1 and out[1]:find("Spell " .. cloth .. " is now known in the guild: removed from your wishlist.", 1, true),
+		"said once: " .. tostring(out[1]))
+	check(row(cloth) ~= nil and not row(cloth).star:IsShown(), "and its row loses the star")
 	-- Back to the record from before (a scan only ever adds recipes).
-	spellbook[18455] = nil
+	spellbook[cloth] = nil
 	ns.Sync.SetOwn(ns.Codec.DecodeProfs(unlearned))
-	runTimers(clock + 3)
-	check(row(18455).star:IsShown(), "unlearned again for the tests that follow")
-	ns.UI.ToggleWish(12062)
-	runTimers(clock + 3)
+	runTimers(clock + 4)
+	check(row(cloth).star:IsShown(), "unknown again for the tests that follow")
+
+	local bob = ns.Store.Get("Bob Jones")
+	local profs = ns.Codec.DecodeProfs(bob.data)
+	profs[197].ids = ns.Codec.EncodeIDs({ 2963, 2964, 18560, 12062 })
+	out = {}
+	print = function(...) out[#out + 1] = table.concat({ ... }, " ") end
+	ns.Comm.OnMessage("GuildProf", "zz.1.1:RBob Jones\t" .. ns.Codec.ToB36(bob.rev + 1) .. "\t" .. ns.Codec.EncodeProfs(profs), "GUILD", "Bob Jones")
+	runTimers(clock + 4)
+	print = realPrint
+	check(not ns.Wishes.Has(12062) and #out == 1 and out[1]:find("Spell 12062 is now known in the guild", 1, true),
+		"a member's record with the recipe ends the wish: " .. tostring(out[1]))
+	ns.Comm.OnMessage("GuildProf", "zy.1.1:RBob Jones\t" .. ns.Codec.ToB36(bob.rev + 2) .. "\t" .. bob.data, "GUILD", "Bob Jones")
+	runTimers(clock + 4)
+	check(#ns.Index.Crafters(12062) == 0, "Bob's record is back to what it was")
 	ns.db.seen = nil
 end)
 check(ok, "wishlist: " .. tostring(err))
@@ -923,7 +942,7 @@ ok, err = pcall(function()
 	for _, name in ipairs(extras) do
 		ns.Store.Put(name, 1800001000, C.EncodeProfs({ [185] = { level = 10, max = 75 } }))
 	end
-	ns.UI.ToggleWish(18455)
+	ns.UI.ToggleWish(12062)
 	runTimers(clock + 3) -- the player's own list goes out before the count starts
 	local sent = 0
 	local realSend = C_ChatInfo.SendAddonMessage
@@ -973,10 +992,10 @@ ok, err = pcall(function()
 	local ids, two = 0, nil
 	for id, list in pairs(ns.Wish.All()) do
 		ids = ids + 1
-		if #list == 2 and id ~= 18455 then two = id end
+		if #list == 2 and id ~= 12062 then two = id end
 	end
 	check(ids >= 6 and two ~= nil, "several recipes, one wanted by two members (" .. ids .. ")")
-	local _, sharing = ns.Wishes.WantedBy(18455)
+	local _, sharing = ns.Wishes.WantedBy(12062)
 	check(#sharing == 1, "the player's own wish is on a member's sample too")
 
 	tab:Click()
@@ -989,20 +1008,20 @@ ok, err = pcall(function()
 		local e = r.entry
 		if e.unknown then unknown = unknown + 1 else known = known + 1 end
 		check(e.wanters[1] and r.count:GetText():find(e.wanters[1], 1, true), "a row names who wants it")
-		check(e.own == (e.id == 18455), "the player's own wishes are told apart")
+		check(e.own == (e.id == 12062), "the player's own wishes are told apart")
 		if e.id == two then
 			check(r.count:GetText() == "|cffaaaaaa" .. e.wanters[1] .. " +1|r", "two wanters: " .. r.count:GetText())
 		end
 	end
-	check(known > 0 and unknown > 0, ("recipes a member crafts and recipes nobody knows (%d, %d)"):format(known, unknown))
+	check(known == 0 and unknown == #list, ("only recipes nobody knows (%d known, %d unknown)"):format(known, unknown))
 	local d = ns.UI.detail
 	for _, r in ipairs(list) do
-		if r.entry.id == 18455 then r:Click("LeftButton") end
+		if r.entry.id == 12062 then r:Click("LeftButton") end
 	end
 	local other = sharing[1]
 	check(d.wantedTitle:IsShown() and d.wanted:IsShown() and d.wanted:GetText():find("^You, |c%x+" .. other .. "|r$"),
 		"the detail names the player and the member: " .. tostring(d.wanted:GetText()))
-	check(d.wantedTitle._point[2] == d.crafters[1], "under the last crafter")
+	check(d.where:IsShown() and d.wantedTitle._point[2] == d.where, "under where to find the recipe")
 	for _, r in ipairs(list) do
 		if r.entry.id == two then r:Click("LeftButton") end
 	end
@@ -1017,20 +1036,20 @@ ok, err = pcall(function()
 	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
 	local post = tooltipPostCall[Enum.TooltipDataType.Item]
 	check(post ~= nil, "an item tooltip post-call is registered")
-	post(GameTooltip, { id = 14510 })
+	post(GameTooltip, { id = 254681 })
 	check(#lines == 1 and lines[1] == "GuildProf: on the wishlist of you, " .. other, "the tooltip line: " .. tostring(lines[1]))
 	post(GameTooltip, { id = 2589 })
 	local another = newWidget("GameTooltip")
 	another.AddLine = GameTooltip.AddLine
-	post(another, { id = 14510 })
-	issecretvalue = function(v) return v == 14510 end
-	post(GameTooltip, { id = 14510 })
+	post(another, { id = 254681 })
+	issecretvalue = function(v) return v == 254681 end
+	post(GameTooltip, { id = 254681 })
 	issecretvalue = nil
 	check(#lines == 1, "no line for another item, another tooltip or a secret ID (" .. #lines .. ")")
 	GameTooltip.AddLine = nil
 
 	-- A loot roll on that item: one chat line; none for another item.
-	local link = "|cffffffff|Hitem:14510::::::::60:::::|h[Pattern: Bottomless Bag]|h|r"
+	local link = "|cffffffff|Hitem:254681::::::::60:::::|h[Pattern: Bottomless Bag]|h|r"
 	GetLootRollItemLink = function(rollID) return rollID == 7 and link or "|cffffffff|Hitem:2589::::|h[Linen Cloth]|h|r" end
 	out = {}
 	print = function(...) out[#out + 1] = table.concat({ ... }, " ") end
@@ -1040,15 +1059,31 @@ ok, err = pcall(function()
 	GetLootRollItemLink = nil
 	check(#out == 1 and out[1]:find(link .. " is on the wishlist of you, " .. other .. ".", 1, true), "the roll is announced: " .. tostring(out[1]))
 
+	-- A member's record with a wished recipe: the wish no longer shows.
+	local profession = ns.Recipes[two][1]
+	ns.Store.Put("Hana Demo", 1800002000, C.EncodeProfs({ [profession] = { level = 300, max = 300, ids = C.EncodeIDs({ two }) } }))
+	ns.UI.Refresh()
+	local _, nobody = ns.Wishes.WantedBy(two)
+	local still
+	for _, r in ipairs(wishRows()) do
+		if r.entry.id == two then still = true end
+	end
+	check(#nobody == 0 and not still and #ns.Wish.Wanters(two) == 2, "a wish for a recipe a member now knows is hidden, not deleted")
+	lines = {}
+	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+	post(GameTooltip, { id = ns.RecipeItems[two] })
+	GameTooltip.AddLine = nil
+	check(#lines == 0, "and its item's tooltip says nothing")
+
 	demo()
 	check(#out == 1 and out[1]:find("demo off", 1, true) and sent == 0, "the command again removes them: " .. tostring(out[1]))
-	check(#ns.Wish.Wanters(18455) == 1 and not ns.Wish.HasSamples(), "no sample left")
+	check(#ns.Wish.Wanters(12062) == 1 and not ns.Wish.HasSamples(), "no sample left")
 	list, marker = wishRows()
 	check(marker == nil, "and the samples' marker")
-	check(#list == 1 and list[1].entry.id == 18455 and list[1].count:GetText() == "", "the entry is back to the player's own wish")
+	check(#list == 1 and list[1].entry.id == 12062 and list[1].count:GetText() == "", "the entry is back to the player's own wish")
 	list[1]:Click("LeftButton")
 	check(d.wanted:IsShown() and d.wanted:GetText() == "You", "the detail names the player alone: " .. tostring(d.wanted:GetText()))
-	ns.UI.ToggleWish(18455)
+	ns.UI.ToggleWish(12062)
 	local _, note = wishRows()
 	check(note == ns.UI.L.WISH_EMPTY and not d.wanted:IsShown(), "nothing wished: the note, and no wanted line")
 
