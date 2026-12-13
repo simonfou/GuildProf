@@ -107,6 +107,10 @@ function ns.IsTracked(sl)
 end
 
 function ns.ProfName(sl)
+	-- The client's function raises an error on anything but a number.
+	if type(sl) ~= "number" then
+		return ""
+	end
 	local name = C_TradeSkillUI and C_TradeSkillUI.GetTradeSkillDisplayName
 		and C_TradeSkillUI.GetTradeSkillDisplayName(sl)
 	if type(name) == "string" and name ~= "" then
@@ -1108,11 +1112,12 @@ end
 
 local function refreshProfessions()
 	for _, b in ipairs(profButtons) do
-		local n = #Index.Members(b.sl)
-		local name = ns.ProfName(b.sl)
+		local n, name
 		if b.sl == WISH then
 			n, name = 0, L.WISH_TAB
 			for _ in pairs(ns.db.wish or {}) do n = n + 1 end
+		else
+			n, name = #Index.Members(b.sl), ns.ProfName(b.sl)
 		end
 		b.text:SetText(name .. "  |cffaaaaaa" .. n .. "|r")
 		b.sel:SetShown(b.sl == selectedProf)

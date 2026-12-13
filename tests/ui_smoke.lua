@@ -139,7 +139,11 @@ end
 local known = { [2963] = true, [7418] = true, [2672] = true, [2675] = true }
 local claimAll
 C_SpellBook = { IsSpellKnown = function(id) return claimAll or known[id] or false end }
-C_TradeSkillUI = { GetTradeSkillDisplayName = function() return nil end }
+-- As in the client: anything but a skill line number is an error.
+C_TradeSkillUI = { GetTradeSkillDisplayName = function(sl)
+	assert(type(sl) == "number", "bad argument #1 to GetTradeSkillDisplayName")
+	return nil
+end }
 C_Spell = {
 	GetSpellName = function(id) return "Spell " .. id end,
 	GetSpellTexture = function() return 1 end,
