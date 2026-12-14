@@ -748,10 +748,10 @@ ok, err = pcall(function()
 end)
 check(ok, "merchants: " .. tostring(err))
 
--- Wishlist: the star of a recipe row puts the recipe in a section at the
--- top of its profession's list and in the character's own wishlist record;
--- only recipes no guild member knows carry the star; a merchant that sells
--- a wished recipe is announced once.
+-- Wishlist: the star of a recipe row puts the recipe in the character's
+-- own wishlist record; only recipes no guild member knows carry the star;
+-- a profession's own list gains no section; a merchant that sells a wished
+-- recipe is announced once.
 ok, err = pcall(function()
 	for _, w in ipairs(created) do
 		if rawget(w, "sl") == 197 then w:Click() end
@@ -764,23 +764,22 @@ ok, err = pcall(function()
 			end
 		end
 	end
-	local function section()
-		local header, list, order = nil, {}, {}
+	local function headers()
+		local order = {}
 		for _, r in ipairs(rows()) do
 			local e = r:IsShown() and r.entry
 			if e and e.kind == "header" then order[#order + 1] = e.key end
-			if e and e.kind == "header" and e.key == "wish" then header = r end
-			if e and e.kind == "recipe" and e.wish then list[#list + 1] = r end
 		end
-		return header, list, order
+		return table.concat(order, ",")
 	end
 	local function row(id)
 		for _, r in ipairs(rows()) do
-			if r:IsShown() and r.entry.kind == "recipe" and r.entry.id == id and not r.entry.wish then return r end
+			if r:IsShown() and r.entry.kind == "recipe" and r.entry.id == id then return r end
 		end
 	end
 	unfold()
-	check(section() == nil and ns.Wish.Get(ns.me) == nil, "no wishlist section while nothing is wished")
+	check(ns.Wish.Get(ns.me) == nil, "no wishlist record while nothing is wished")
+	local before = headers()
 	-- Two more recipes an item teaches and nobody knows: Tailoring, Blacksmithing.
 	local cloth, smithing
 	for id in pairs(ns.RecipeItems) do
@@ -800,12 +799,12 @@ ok, err = pcall(function()
 		"the star puts the recipe in the character's wishlist record")
 	ns.UI.ToggleWish(12062)
 	ns.UI.ToggleWish(smithing)
-	local header, list, order = section()
-	check(header ~= nil and order[1] == "wish" and order[2] == "members", "the section comes first: " .. table.concat(order, ","))
-	check(#list == 2 and header.entry.text == "- Wishlist (2)", "only this profession's wishes: " .. header.entry.text)
-	local byId = {}
-	for _, r in ipairs(list) do byId[r.entry.id] = r end
-	check(byId[cloth] and byId[cloth].entry.unknown and byId[12062] and byId[12062].entry.unknown, "both marked as unknown in the guild")
+	check(headers() == before and before == "members,recipes,unknown", "a profession's list gains no wishlist section: " .. headers())
+	local shown = 0
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "recipe" and (r.entry.id == cloth or r.entry.id == 12062) then shown = shown + 1 end
+	end
+	check(shown == 2, "each wished recipe shows once, in the unknown section (" .. shown .. ")")
 	for _, r in ipairs(rows()) do
 		local e = r:IsShown() and r.entry
 		if e then
@@ -813,10 +812,6 @@ ok, err = pcall(function()
 				"stars only on recipes nobody knows: " .. e.kind .. " " .. tostring(e.id))
 		end
 	end
-	header:Click("LeftButton")
-	header, list = section()
-	check(header.entry.text == "+ Wishlist (2)" and #list == 0, "the section folds")
-	header:Click("LeftButton")
 
 	-- A merchant selling the wished recipe's item: one chat line.
 	local stock = { { 254681, -1 } }
@@ -874,8 +869,7 @@ ok, err = pcall(function()
 	for _, w in ipairs(created) do
 		if rawget(w, "sl") == 197 then w:Click() end
 	end
-	check(section() == nil and next(ns.Wishes.Mine()) == nil and ns.Wish.Get(ns.me).data == "",
-		"removing the last wish removes the section and leaves an empty record")
+	check(next(ns.Wishes.Mine()) == nil and ns.Wish.Get(ns.me).data == "", "removing the last wish leaves an empty record")
 
 	-- A full list takes no more.
 	local many, extra = {}, nil

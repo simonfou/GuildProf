@@ -35,7 +35,6 @@ local L = {
 	UNKNOWN_HEADER = "Not known in the guild (%s)",
 	UNKNOWN_HINT = "Recipes taught by an item that no member has learned. Click to fold or unfold",
 	TAUGHT_BY = "Taught by",
-	WISH_HEADER = "Wishlist (%s)",
 	WISH_TAB = "Wishlist",
 	WISH_TAB_HINT = "Recipes marked with the star, yours and other members', by profession",
 	WANTED_BY = "Wanted by",
@@ -129,7 +128,6 @@ local filterOwner     -- show only this member's recipes
 local folded = {}     -- skillLine -> true when its member section is folded
 local catFolded = {}  -- categoryID -> true when its recipes are folded
 local unknownOpen     -- true while the "not known in the guild" section is unfolded
-local wishFolded      -- true while the wishlist section is folded
 local WISH = "wish"   -- selectedProf while the wishlist entry of the left column is open
 local docked          -- true while the window sits on the guild frame
 local guildTab
@@ -843,23 +841,20 @@ local function categories(recipes)
 	return order
 end
 
--- Wished recipes of one profession, in the list's order: the player's own
--- (marked with the star), or with `everyone` the other members' too, each
--- entry then naming who wants it.
-local function wishedRecipes(sl, everyone)
+-- Wished recipes of one profession, the player's and the other members',
+-- in the list's order; each entry names who wants it.
+local function wishedRecipes(sl)
 	local list = {}
 	local greyAt = ns.RecipeGreyAt or {}
 	local needle = search and search:GetText():lower() or ""
-	for id in pairs(everyone and ns.Wishes.All() or ns.Wishes.Mine()) do
+	for id in pairs(ns.Wishes.All()) do
 		local data = recipeData(id)
 		if data and data[1] == sl then
 			local name = recipeName(id)
 			if matches(id, name, needle) then
-				local e = { id = id, name = name, grey = greyAt[id] or 0, wish = true,
+				local e = { id = id, name = name, grey = greyAt[id] or 0,
 					unknown = #Index.Crafters(id) == 0 and ns.RecipeItems and ns.RecipeItems[id] ~= nil }
-				if everyone then
-					e.own, e.wanters = wantedBy(id)
-				end
+				e.own, e.wanters = wantedBy(id)
 				list[#list + 1] = e
 			end
 		end
@@ -894,7 +889,7 @@ local function entries()
 		local any
 		for _, group in ipairs({ ns.CRAFTING, ns.GATHERING }) do
 			for _, sl in ipairs(group) do
-				local wished = wishedRecipes(sl, true)
+				local wished = wishedRecipes(sl)
 				if #wished > 0 then
 					any = true
 					local key = WISH .. sl
@@ -913,19 +908,6 @@ local function entries()
 			list[#list + 1] = { kind = "note", text = L.WISH_EMPTY }
 		end
 		return list
-	end
-	-- First: the player's own wishlist for this profession, recipes known
-	-- in the guild or not.
-	local wished = wishedRecipes(selectedProf)
-	if #wished > 0 then
-		list[#list + 1] = { kind = "header", key = "wish",
-			text = (wishFolded and "+ " or "- ") .. L.WISH_HEADER:format(#wished) }
-		if not wishFolded then
-			for _, e in ipairs(wished) do
-				e.kind = "recipe"
-				list[#list + 1] = e
-			end
-		end
 	end
 	local members = Index.Members(selectedProf)
 	list[#list + 1] = { kind = "header", key = "members",
@@ -1003,10 +985,6 @@ local function rowEnter(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(L.UNKNOWN_HINT, 1, 0.82, 0, 1, true)
 		GameTooltip:Show()
-	elseif e.kind == "header" and e.key == "wish" then
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText(L.FOLD_HINT)
-		GameTooltip:Show()
 	elseif e.kind == "header" and (e.key == "members" or filterOwner) then
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(e.key == "members" and L.FOLD_HINT or L.CLEAR_HINT)
@@ -1037,8 +1015,6 @@ local function rowClick(self, button)
 	elseif e.kind == "header" then
 		if e.key == "members" then
 			folded[selectedProf] = not folded[selectedProf] or nil
-		elseif e.key == "wish" then
-			wishFolded = not wishFolded or nil
 		elseif e.key == "unknown" then
 			unknownOpen = not unknownOpen or nil
 		else
