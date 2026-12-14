@@ -27,9 +27,23 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
   Regenerate after a client patch. The tables ItemEffect, ItemXItemEffect
   and ItemSparse give the item that teaches each recipe.
 - Recipe sources: `GuildProf/Data/Sources.lua` is generated from the
-  SQLite build of the vmangos world database (release `db_latest` of
-  github.com/vmangos/core) and from the recipe items of `Recipes.lua`:
-  `python3 -I tools/gen_sources.py <mangos.sqlite> > GuildProf/Data/Sources.lua`.
-  Regenerate after `Recipes.lua` changes.
+  recipe items of `Recipes.lua` and three inputs:
+  `python3 -I tools/gen_sources.py <mangos.sqlite> <profession_tooltip> <Faction.csv> > GuildProf/Data/Sources.lua`.
+  - `<mangos.sqlite>`: the SQLite build of the vmangos world database
+    (release `db_latest` of github.com/vmangos/core), the Classic world.
+  - `<profession_tooltip>`: the folder of a published version of the addon
+    Profession Tooltip (the data was built from v1.4.1). Its
+    `Data/RecipeSources.lua` holds ForeverDB.net's recipe sources for this
+    client and `Data/Names/enUS.lua` the names of creatures, objects and
+    quests. Both files are parsed as text.
+  - `<Faction.csv>`: the client's Faction table as CSV from wago.tools,
+    for the faction names.
+
+  The script prints on stderr how the two sources compare (vendors,
+  creatures and quests both know, and where they differ): read it before
+  keeping the output. Regenerate after `Recipes.lua` changes or when
+  Profession Tooltip ships newer data. The data of ForeverDB.net is under
+  GPL-3.0 with a credit as attribution term: the header of the generated
+  file, the README and the note under the sources in the window carry it.
 
 Design, sync protocol and the in-game checks: [design.md](design.md).

@@ -45,10 +45,14 @@ local L = {
 	WISH_HINT = "For recipes nobody in the guild knows yet. Guild members see your list.",
 	WHERE = "Where to find it",
 	WHERE_CLASSIC = "From Classic data: it may differ on this realm.",
+	WHERE_FOREVERDB = "Data from ForeverDB.net",
+	WHERE_BOTH = "Data from ForeverDB.net and from Classic data, which may differ on this realm.",
+	WHERE_UNSURE = "Not confirmed on this realm yet.",
 	WHERE_UNKNOWN = "Not known yet.",
 	SOLD_BY = "Sold by %s",
 	DROPPED_BY = "Dropped by %s",
 	WORLD_DROP = "World drop, creatures level %s to %s",
+	WORLD_DROP_ANY = "Dropped by various creatures",
 	QUEST = "Quest: %s",
 	FOUND_IN = "Found in %s",
 	PICKPOCKET = "Pickpocketed from %s",
@@ -60,6 +64,7 @@ local L = {
 	MORE_VENDORS = "+%s more vendors",
 	MORE_CREATURES = "+%s more creatures",
 	LIMITED = "limited stock",
+	CLASSIC = "Classic data",
 	SEEN = "seen in game",
 	TAG_VENDOR = "Vendor",
 	TAG_DROP = "Drop",
@@ -271,10 +276,17 @@ local function seenVendors(item)
 	return rows
 end
 
--- A reputation of the data, { faction name, standing }, as text.
+-- A reputation of the data, { faction name, standing or false }, as text.
 local function reputationText(rep)
+	if not rep[2] then
+		return rep[1]
+	end
 	local standing = _G["FACTION_STANDING_LABEL" .. (rep[2] + 1)] or L.STANDINGS[rep[2]] or rep[2]
 	return L.REPUTATION:format(rep[1], standing)
+end
+
+local function sideName(side)
+	return side == "A" and (FACTION_ALLIANCE or "Alliance") or (FACTION_HORDE or "Horde")
 end
 
 -- "name (zone), name (zone)" of rows { npcID, name, place } or { name, place }.
@@ -319,7 +331,7 @@ local function sourceLines(item)
 			end
 			local notes = {}
 			if v[4] then
-				notes[#notes + 1] = v[4] == "A" and (FACTION_ALLIANCE or "Alliance") or (FACTION_HORDE or "Horde")
+				notes[#notes + 1] = sideName(v[4])
 			end
 			if v[5] then
 				notes[#notes + 1] = L.LIMITED
@@ -329,6 +341,9 @@ local function sourceLines(item)
 			end
 			if v[7] then
 				notes[#notes + 1] = v[7]
+			end
+			if v[8] then
+				notes[#notes + 1] = L.CLASSIC
 			end
 			if v.seen then
 				notes[#notes + 1] = "|cff40c040" .. L.SEEN .. "|r"
@@ -349,7 +364,7 @@ local function sourceLines(item)
 		for _, t in ipairs(src.t) do
 			local notes = {}
 			if t[4] then
-				notes[#notes + 1] = t[4] == "A" and (FACTION_ALLIANCE or "Alliance") or (FACTION_HORDE or "Horde")
+				notes[#notes + 1] = sideName(t[4])
 			end
 			if t[5] then
 				notes[#notes + 1] = reputationText(t[5])
@@ -359,7 +374,7 @@ local function sourceLines(item)
 				.. (#notes > 0 and (" (" .. table.concat(notes, ", ") .. ")") or "")
 		end
 	elseif src.t then
-		lines[#lines + 1] = L.TRAINERS
+		lines[#lines + 1] = L.TRAINERS .. (type(src.t) == "string" and (" (" .. sideName(src.t) .. ")") or "")
 	end
 	if src.d then
 		local shown = math.min(#src.d, SHOWN_CREATURES)
@@ -368,8 +383,10 @@ local function sourceLines(item)
 			lines[#lines + 1] = L.MORE_CREATURES:format(src.n - shown)
 		end
 	end
-	if src.w then
+	if type(src.w) == "table" then
 		lines[#lines + 1] = L.WORLD_DROP:format(src.w[1], src.w[2])
+	elseif src.w then
+		lines[#lines + 1] = L.WORLD_DROP_ANY
 	end
 	if src.p then
 		lines[#lines + 1] = L.PICKPOCKET:format(placedNames(src.p, 2, SHOWN_CREATURES))
@@ -391,6 +408,22 @@ end
 
 UI.SourceLines = sourceLines
 
+-- The lines under the sources: which data they come from, and whether it
+-- is confirmed. `fromData` is what sourceLines returned.
+local function sourceNotes(item, fromData)
+	local notes = {}
+	local src = ns.RecipeSources and ns.RecipeSources[item]
+	if fromData and src then
+		if src.u then
+			notes[#notes + 1] = L.WHERE_UNSURE
+		end
+		notes[#notes + 1] = src.s == 2 and L.WHERE_FOREVERDB or src.s == 3 and L.WHERE_BOTH or L.WHERE_CLASSIC
+	end
+	return notes
+end
+
+UI.SourceNotes = sourceNotes
+
 -- One word for a list row: the easiest way to get the item.
 local function sourceTag(item)
 	if ns.db and ns.db.seen and ns.db.seen[item] and next(ns.db.seen[item]) then
@@ -401,8 +434,10 @@ local function sourceTag(item)
 		return ""
 	end
 	return src.v and L.TAG_VENDOR or src.t and L.TAG_TRAINER or src.d and L.TAG_DROP or src.q and L.TAG_QUEST
-		or src.w and L.TAG_WORLD or src.o and L.TAG_CHEST or ""
+		or src.w == true and L.TAG_DROP or src.w and L.TAG_WORLD or src.o and L.TAG_CHEST or ""
 end
+
+UI.SourceTag = sourceTag
 
 local function colorOwner(fs, owner)
 	local online = ns.IsOnline(owner)
@@ -723,9 +758,10 @@ local function refreshDetail()
 			d.taughtTitle:Show()
 			d.taught:Show()
 			local lines, fromData = sourceLines(item)
-			if fromData then
-				lines[#lines + 1] = "|cff808080" .. L.WHERE_CLASSIC .. "|r"
-			elseif #lines == 0 then
+			for _, note in ipairs(sourceNotes(item, fromData)) do
+				lines[#lines + 1] = "|cff808080" .. note .. "|r"
+			end
+			if #lines == 0 then
 				lines[1] = "|cff808080" .. L.WHERE_UNKNOWN .. "|r"
 			end
 			d.where:SetText(table.concat(lines, "\n"))

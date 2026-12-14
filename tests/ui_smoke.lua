@@ -615,7 +615,7 @@ ok, err = pcall(function()
 	check(sources[7114] and sources[7114].v and #sources[7114].v == 2, "item 7114 has two vendors in the data")
 	local where
 	for _, w in ipairs(created) do
-		if w._kind == "FontString" and w._shown and type(w._text) == "string" and w._text:find(ns.UI.L.WHERE_CLASSIC, 1, true) then where = w end
+		if w._kind == "FontString" and w._shown and type(w._text) == "string" and w._text:find("Classic data", 1, true) then where = w end
 	end
 	check(where == nil or not where._text:find("Sold by Wenna", 1, true), "another recipe's sources are not shown")
 	local realC, realV, realF = C_Map, CreateVector2D, UnitFactionGroup
@@ -640,8 +640,8 @@ ok, err = pcall(function()
 	check(text ~= nil, "the detail says where the item is sold")
 	local wenna, kireena = text:find("Sold by Wenna Silkbeard, Zone 1415 -2859", 1, true), text:find("Sold by Kireena, Zone 1414 -1153", 1, true)
 	check(wenna and kireena and wenna < kireena, "own side's vendor first, zones from the client: " .. text)
-	check(text:find("(Alliance, limited stock)", 1, true), "side and limited stock noted")
-	check(text:find(ns.UI.L.WHERE_CLASSIC, 1, true), "the origin of the data is said")
+	check(text:find("Wenna Silkbeard, Zone 1415 -2859 (Alliance)", 1, true), "the side is noted, and no limited stock where this client showed none")
+	check(text:find(ns.UI.L.WHERE_BOTH, 1, true) and not text:find(ns.UI.L.WHERE_CLASSIC, 1, true), "the origins of the data are said")
 	-- The pane is as tall as what it draws, and another recipe starts at its top.
 	local pane = ns.UI.detail
 	local _, breaks = text:gsub("\n", "")
@@ -757,11 +757,16 @@ ok, err = pcall(function()
 	C_Map = {
 		GetMapPosFromWorldPos = function(continent, pos, map) return map, { x = pos.x, y = pos.y } end,
 		GetMapInfoAtPosition = function(map, x, y) return { name = "Zone " .. map } end,
+		GetMapInfo = function(id) return { name = "Map " .. id } end,
 	}
 	UnitFactionGroup = function() return "Horde" end
 	local function where(item)
 		local lines, fromData = ns.UI.SourceLines(item)
 		return table.concat(lines, "\n"), fromData
+	end
+	local function notes(item)
+		local _, fromData = ns.UI.SourceLines(item)
+		return table.concat(ns.UI.SourceNotes(item, fromData), "\n")
 	end
 	local function has(item, text, what)
 		local got, fromData = where(item)
@@ -772,8 +777,9 @@ ok, err = pcall(function()
 	FACTION_STANDING_LABEL6 = "Honore"
 	has(17017, "Thorium Brotherhood - Honore)", "the standing in the client's word")
 	FACTION_STANDING_LABEL6 = realLabel
-	has(17200, "Sold by Khole Jinglepocket, Zone 1415 (Feast of Winter Veil)", "a vendor of an event says so")
-	has(15742, "Sold by Meilosh, Zone 1414 (Timbermaw Hold - Friendly)", "the vendor of another item teaching the recipe")
+	has(17200, "Sold by Khole Jinglepocket, Zone 1415 (Feast of Winter Veil, Classic data)",
+		"a vendor of an event says so, and that this client has not shown it")
+	has(15742, "Sold by Meilosh, Zone 1414 (Timbermaw Hold - Friendly, Classic data)", "the vendor of another item teaching the recipe")
 	has(15742, "Dropped by Mushgog", "next to the item's own drops")
 	has(7678, "(Rogue only)", "a vendor for one class says so")
 	has(7678, "Quest: Klaven's Tower", "with the quests that reward the other item")
@@ -787,15 +793,38 @@ ok, err = pcall(function()
 	has(2598, "Pickpocketed from Burly Rockjaw Trogg (Zone 1415)", "pickpocketing")
 	has(10606, "Fished in Zul'Farrak", "fishing")
 	has(10606, "Found in Gnome Engineer's Renewal Gift, Ancient Treasure", "containers without a place")
+	-- What the second source adds: vendors of this client with their map and
+	-- price, a faction without a standing, vendors seen on this client
+	-- before the others, and what each entry says about its origin.
+	has(249532, "Sold by Beneris, Map 1413 (Horde, 240 Merchant's Favor)", "a vendor of this client: map, side and price")
+	local favor = where(249532)
+	check(favor:find("Beneris", 1, true) < favor:find("|cff808080Sold by Alynsia, Map 1433 (Alliance, 240 Merchant's Favor)|r", 1, true),
+		"the other side's vendor after, greyed: " .. favor)
+	check(notes(249532) == ns.UI.L.WHERE_UNSURE .. "\n" .. ns.UI.L.WHERE_FOREVERDB, "an entry not confirmed says so, with its credit: " .. notes(249532))
+	has(276928, "Sold by Vayn Moongaze, Map 2521 (Nightclaw Druids)", "a faction whose standing is not known")
+	check(notes(276928) == ns.UI.L.WHERE_FOREVERDB, "the credit of an entry from ForeverDB: " .. notes(276928))
+	local dawn = where(13482)
+	local lightspark, hasana = dawn:find("Sold by Argent Quartermaster Lightspark, Zone 1415 (Argent Dawn - Honored)", 1, true),
+		dawn:find("Sold by Argent Quartermaster Hasana, Zone 1415 (Argent Dawn - Honored, Classic data)", 1, true)
+	check(lightspark and hasana and lightspark < hasana, "vendors seen on this client first, the others marked: " .. dawn)
+	check(notes(13482) == ns.UI.L.WHERE_BOTH, "the credit of an entry from both sources: " .. notes(13482))
+	check(notes(5974) == ns.UI.L.WHERE_CLASSIC, "an entry of the Classic world alone: " .. notes(5974))
+	check(where(251340) == ns.UI.L.WORLD_DROP_ANY, "creatures that are not named: " .. where(251340))
+	check(ns.UI.SourceTag(251340) == ns.UI.L.TAG_DROP and ns.UI.SourceTag(5974) == ns.UI.L.TAG_WORLD,
+		"their row says Drop, a world drop with levels says so: " .. ns.UI.SourceTag(251340) .. ", " .. ns.UI.SourceTag(5974))
+	check(where(241651) == ns.UI.L.TRAINERS .. " (Horde)", "profession trainers of one side: " .. where(241651))
+	check(where(221336) == ns.UI.L.TRAINERS, "profession trainers of both sides: " .. where(221336))
 	-- A vendor seen in game keeps its mark apart from the data's fields.
 	ns.db.seen = { [17017] = { [12944] = { name = "Lokhtos Darkbargainer", map = 1453, limited = true, at = 1 } } }
 	local seenText, fromData = where(17017)
 	local _, rows = seenText:gsub("Sold by", "")
 	check(rows == 1 and seenText:find("Thorium Brotherhood - Honored, |cff40c040" .. ns.UI.L.SEEN, 1, true) and fromData,
 		"a vendor seen in game shows once, with the standing of the data, which counts as data: " .. seenText)
+	ns.db.seen = { [7114] = { [9636] = { name = "Kireena", map = 1441, at = 1 }, [2679] = { name = "Wenna Silkbeard", map = 1437, at = 1 } } }
+	check(notes(7114) == "", "no note when every vendor of the data was seen in game: " .. notes(7114))
 	ns.db.seen = { [7114] = { [1] = { name = "Somebody", map = 1453, at = 1 } } }
 	local _, plain = where(254681)
-	check(not plain, "an item without data has no line from the data")
+	check(not plain and notes(254681) == "", "an item without data has no line from the data, and no note")
 	ns.db.seen = nil
 	C_Map, CreateVector2D, UnitFactionGroup = realC, realV, realF
 end)

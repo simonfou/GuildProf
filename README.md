@@ -65,9 +65,10 @@ their data.
   teaches it and where to find it: the vendors that sell it (zone,
   faction, limited stock, the reputation or seasonal event they ask
   for), who teaches the recipe, the creatures or chests that drop it,
-  the quests that reward it. This comes from Classic data and can differ on
-  your realm; a vendor you visited yourself is remembered and listed
-  first, marked "seen in game".
+  the quests that reward it. This comes from
+  [ForeverDB.net](https://foreverdb.net) and from Classic data, which can
+  differ on your realm; a vendor you visited yourself is remembered and
+  listed first, marked "seen in game".
 - **Wishlist**: click the star of a recipe nobody knows to wish it. The
   **Wishlist** entry at the top of the left column lists what every
   member wishes, by profession, with who wishes it. The tooltip of an
@@ -135,13 +136,20 @@ Design and sync protocol: [docs/design.md](docs/design.md).
 Copyright (c) 2026 GuildProf contributors.
 
 GuildProf is free software: you can redistribute it and/or modify it under
-the terms of the GNU General Public License as published by the Free
-Software Foundation, either version 2 of the License, or (at your option)
-any later version. It comes without any warranty. See [LICENSE](LICENSE).
+the terms of the GNU General Public License version 3 as published by the
+Free Software Foundation. It comes without any warranty. See
+[LICENSE](LICENSE).
 
-The data on where recipe items are sold or dropped
-(`GuildProf/Data/Sources.lua`) is derived from the
-[vmangos](https://github.com/vmangos/core) world database, licensed under
-the GNU General Public License version 2.
+The data on where recipe items are sold, dropped or taught
+(`GuildProf/Data/Sources.lua`) combines two sources:
+
+- Data from [ForeverDB.net](https://foreverdb.net), published under the
+  GNU General Public License version 3 with this credit as an attribution
+  term (section 7(b)). It is read from the addon
+  [Profession Tooltip](https://www.curseforge.com/wow/addons/profession-tooltip);
+  parts of it are Classic data of the
+  [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPL-3.0).
+- The [vmangos](https://github.com/vmangos/core) world database (GNU
+  General Public License), for the Classic world.
 
 Versions up to 1.2.3 were released under the MIT license.
