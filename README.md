@@ -110,4 +110,16 @@ Design and sync protocol: [docs/design.md](docs/design.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+Copyright (c) 2026 GuildProf contributors.
+
+GuildProf is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 2 of the License, or (at your option)
+any later version. It comes without any warranty. See [LICENSE](LICENSE).
+
+The data on where recipe items are sold or dropped
+(`GuildProf/Data/Sources.lua`) is derived from the
+[vmangos](https://github.com/vmangos/core) world database, licensed under
+the GNU General Public License version 2.
+
+Versions up to 1.2.3 were released under the MIT license.

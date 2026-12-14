@@ -6,6 +6,7 @@
 ## SavedVariablesPerCharacter: GuildProfCharDB
 ## IconTexture: Interface\Icons\Trade_BlackSmithing
 ## X-Curse-Project-ID: 1791141
+## X-License: GPL-2.0-or-later
 
 # Pure Lua 5.1, also loaded headless by tests/run.lua.
 Core\Codec.lua
