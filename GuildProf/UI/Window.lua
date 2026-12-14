@@ -51,6 +51,12 @@ local L = {
 	WORLD_DROP = "World drop, creatures level %s to %s",
 	QUEST = "Quest: %s",
 	FOUND_IN = "Found in %s",
+	PICKPOCKET = "Pickpocketed from %s",
+	FISHED_IN = "Fished in %s",
+	TAUGHT_BY_NPC = "Taught by %s",
+	TRAINERS = "Taught by profession trainers",
+	REPUTATION = "%s - %s",
+	STANDINGS = { [4] = "Friendly", [5] = "Honored", [6] = "Revered", [7] = "Exalted" },
 	MORE_VENDORS = "+%s more vendors",
 	MORE_CREATURES = "+%s more creatures",
 	LIMITED = "limited stock",
@@ -60,6 +66,7 @@ local L = {
 	TAG_WORLD = "World drop",
 	TAG_QUEST = "Quest",
 	TAG_CHEST = "Chest",
+	TAG_TRAINER = "Trainer",
 	SYNC = "Sync now",
 	SYNC_HINT = "Rescan own professions and ask the guild for updates",
 	MEMBERS = "%s members shared",
@@ -252,16 +259,32 @@ end
 
 local SHOWN_VENDORS, SHOWN_CREATURES = 4, 3
 
--- Vendors seen in game by this account, as rows shaped like the data's:
--- { npcID, name, place, side, limitedStock, seen }.
+-- Vendors seen in game by this account, as rows shaped like the data's
+-- { npcID, name, place, side, limitedStock }, marked with `seen`.
 local function seenVendors(item)
 	local rows = {}
 	local seen = ns.db and ns.db.seen and ns.db.seen[item]
 	for npc, s in pairs(seen or {}) do
-		rows[#rows + 1] = { npc, s.name or ("#" .. npc), s.map or false, false, s.limited or false, true }
+		rows[#rows + 1] = { npc, s.name or ("#" .. npc), s.map or false, false, s.limited or false, seen = true }
 	end
 	table.sort(rows, function(a, b) return a[2] < b[2] end)
 	return rows
+end
+
+-- A reputation of the data, { faction name, standing }, as text.
+local function reputationText(rep)
+	local standing = _G["FACTION_STANDING_LABEL" .. (rep[2] + 1)] or L.STANDINGS[rep[2]] or rep[2]
+	return L.REPUTATION:format(rep[1], standing)
+end
+
+-- "name (zone), name (zone)" of rows { npcID, name, place } or { name, place }.
+local function placedNames(rows, nameAt, max)
+	local names = {}
+	for i = 1, math.min(#rows, max or #rows) do
+		local zone = placeName(rows[i][nameAt + 1])
+		names[#names + 1] = rows[i][nameAt] .. (zone and (" (" .. zone .. ")") or "")
+	end
+	return table.concat(names, ", ")
 end
 
 -- Returns the lines and whether any of them comes from the generated data.
@@ -271,7 +294,14 @@ local function sourceLines(item)
 	local fromData = false
 	local list = seenVendors(item)
 	local known = {}
-	for _, v in ipairs(list) do known[v[1]] = true end
+	for _, v in ipairs(list) do known[v[1]] = v end
+	-- A vendor seen in game keeps what the data says it asks for.
+	for _, v in ipairs(src.v or {}) do
+		local seen = known[v[1]]
+		if seen then
+			seen[6], seen[7] = v[6], v[7]
+		end
+	end
 	if src.v or #list > 0 then
 		local group = UnitFactionGroup and UnitFactionGroup("player")
 		local mine = group == "Alliance" and "A" or group == "Horde" and "H" or nil
@@ -295,6 +325,12 @@ local function sourceLines(item)
 				notes[#notes + 1] = L.LIMITED
 			end
 			if v[6] then
+				notes[#notes + 1] = reputationText(v[6])
+			end
+			if v[7] then
+				notes[#notes + 1] = v[7]
+			end
+			if v.seen then
 				notes[#notes + 1] = "|cff40c040" .. L.SEEN .. "|r"
 			else
 				fromData = true
@@ -308,33 +344,51 @@ local function sourceLines(item)
 			lines[#lines + 1] = text
 		end
 	end
-	if src.d then
-		local names = {}
-		for i = 1, math.min(#src.d, SHOWN_CREATURES) do
-			local c = src.d[i]
-			local zone = placeName(c[3])
-			names[#names + 1] = c[2] .. (zone and (" (" .. zone .. ")") or "")
+	if type(src.t) == "table" then
+		for _, t in ipairs(src.t) do
+			local notes = {}
+			if t[4] then
+				notes[#notes + 1] = t[4] == "A" and (FACTION_ALLIANCE or "Alliance") or (FACTION_HORDE or "Horde")
+			end
+			if t[5] then
+				notes[#notes + 1] = reputationText(t[5])
+			end
+			local zone = placeName(t[3])
+			lines[#lines + 1] = L.TAUGHT_BY_NPC:format(t[2]) .. (zone and (", " .. zone) or "")
+				.. (#notes > 0 and (" (" .. table.concat(notes, ", ") .. ")") or "")
 		end
-		lines[#lines + 1] = L.DROPPED_BY:format(table.concat(names, ", "))
-		fromData = true
-		if (src.n or 0) > #names then
-			lines[#lines + 1] = L.MORE_CREATURES:format(src.n - #names)
+	elseif src.t then
+		lines[#lines + 1] = L.TRAINERS
+	end
+	if src.d then
+		local shown = math.min(#src.d, SHOWN_CREATURES)
+		lines[#lines + 1] = L.DROPPED_BY:format(placedNames(src.d, 2, shown))
+		if (src.n or 0) > shown then
+			lines[#lines + 1] = L.MORE_CREATURES:format(src.n - shown)
 		end
 	end
 	if src.w then
 		lines[#lines + 1] = L.WORLD_DROP:format(src.w[1], src.w[2])
-		fromData = true
+	end
+	if src.p then
+		lines[#lines + 1] = L.PICKPOCKET:format(placedNames(src.p, 2, SHOWN_CREATURES))
 	end
 	for i = 1, math.min(src.q and #src.q or 0, 2) do
 		lines[#lines + 1] = L.QUEST:format(src.q[i])
-		fromData = true
 	end
 	if src.o then
-		lines[#lines + 1] = L.FOUND_IN:format(table.concat(src.o, ", "))
+		lines[#lines + 1] = L.FOUND_IN:format(placedNames(src.o, 1))
+	end
+	if src.f then
+		lines[#lines + 1] = L.FISHED_IN:format(table.concat(src.f, ", "))
+	end
+	if src.t or src.d or src.w or src.p or src.q or src.o or src.f then
 		fromData = true
 	end
 	return lines, fromData
 end
+
+UI.SourceLines = sourceLines
 
 -- One word for a list row: the easiest way to get the item.
 local function sourceTag(item)
@@ -345,7 +399,7 @@ local function sourceTag(item)
 	if not src then
 		return ""
 	end
-	return src.v and L.TAG_VENDOR or src.d and L.TAG_DROP or src.q and L.TAG_QUEST
+	return src.v and L.TAG_VENDOR or src.t and L.TAG_TRAINER or src.d and L.TAG_DROP or src.q and L.TAG_QUEST
 		or src.w and L.TAG_WORLD or src.o and L.TAG_CHEST or ""
 end
 

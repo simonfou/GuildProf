@@ -24,6 +24,12 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
   TradeSkillCategory) as CSV from wago.tools: recipes, their categories,
   and the skill at which each turns grey (the list's sort order):
   `python3 -I tools/gen_recipes.py <csv_dir> <build> > GuildProf/Data/Recipes.lua`.
-  Regenerate after a client patch.
+  Regenerate after a client patch. The tables ItemEffect, ItemXItemEffect
+  and ItemSparse give the item that teaches each recipe.
+- Recipe sources: `GuildProf/Data/Sources.lua` is generated from the
+  SQLite build of the vmangos world database (release `db_latest` of
+  github.com/vmangos/core) and from the recipe items of `Recipes.lua`:
+  `python3 -I tools/gen_sources.py <mangos.sqlite> > GuildProf/Data/Sources.lua`.
+  Regenerate after `Recipes.lua` changes.
 
 Design, sync protocol and the in-game checks: [design.md](design.md).

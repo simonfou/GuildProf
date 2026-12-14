@@ -748,6 +748,58 @@ ok, err = pcall(function()
 end)
 check(ok, "merchants: " .. tostring(err))
 
+-- Every kind of source of the data reads as a line: reputation and event
+-- of a vendor, a vendor of another item teaching the recipe, trainers,
+-- chests with their place, pickpocketing, fishing.
+ok, err = pcall(function()
+	local realC, realV, realF, realLabel = C_Map, CreateVector2D, UnitFactionGroup, FACTION_STANDING_LABEL6
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+	C_Map = {
+		GetMapPosFromWorldPos = function(continent, pos, map) return map, { x = pos.x, y = pos.y } end,
+		GetMapInfoAtPosition = function(map, x, y) return { name = "Zone " .. map } end,
+	}
+	UnitFactionGroup = function() return "Horde" end
+	local function where(item)
+		local lines, fromData = ns.UI.SourceLines(item)
+		return table.concat(lines, "\n"), fromData
+	end
+	local function has(item, text, what)
+		local got, fromData = where(item)
+		check(got:find(text, 1, true) and fromData, what .. ": " .. got)
+	end
+	has(17017, "Sold by Lokhtos Darkbargainer, Blackrock Depths (limited stock, Thorium Brotherhood - Honored)",
+		"the standing a vendor asks for, in English without the client's word")
+	FACTION_STANDING_LABEL6 = "Honore"
+	has(17017, "Thorium Brotherhood - Honore)", "the standing in the client's word")
+	FACTION_STANDING_LABEL6 = realLabel
+	has(17200, "Sold by Khole Jinglepocket, Zone 1415 (Feast of Winter Veil)", "a vendor of an event says so")
+	has(15742, "Sold by Meilosh, Zone 1414 (Timbermaw Hold - Friendly)", "the vendor of another item teaching the recipe")
+	has(15742, "Dropped by Mushgog", "next to the item's own drops")
+	has(7678, "(Rogue only)", "a vendor for one class says so")
+	has(7678, "Quest: Klaven's Tower", "with the quests that reward the other item")
+	has(22703, "Taught by Master Craftsman Omarion, Naxxramas (Argent Dawn - Exalted)", "a recipe taught by a creature")
+	has(7192, "Taught by Nixx Sprocketspring, Zone 1414\nTaught by Vazario Linkgrease, Zone 1414", "one line per trainer")
+	has(4609, "Taught by Slagg, Zone 1415 (Horde)", "a trainer's side")
+	local text = where(2554)
+	check(text == ns.UI.L.TRAINERS, "many trainers: one line, no names: " .. text)
+	has(11614, "Found in Blacksmithing Plans (Blackrock Depths)", "a chest next to the creatures, with its place")
+	has(11614, "Dropped by Molten War Golem (Blackrock Depths)", "the creatures stay")
+	has(2598, "Pickpocketed from Burly Rockjaw Trogg (Zone 1415)", "pickpocketing")
+	has(10606, "Fished in Zul'Farrak", "fishing")
+	has(10606, "Found in Gnome Engineer's Renewal Gift, Ancient Treasure", "containers without a place")
+	-- A vendor seen in game keeps its mark apart from the data's fields.
+	ns.db.seen = { [17017] = { [12944] = { name = "Lokhtos Darkbargainer", map = 1453, limited = true, at = 1 } } }
+	local seenText, fromData = where(17017)
+	local _, rows = seenText:gsub("Sold by", "")
+	check(rows == 1 and seenText:find("Thorium Brotherhood - Honored, |cff40c040" .. ns.UI.L.SEEN, 1, true) and not fromData,
+		"a vendor seen in game shows once, with the standing of the data: " .. seenText)
+	ns.db.seen = nil
+	local _, again = where(17017)
+	check(again, "and the data's row counts as data again")
+	C_Map, CreateVector2D, UnitFactionGroup = realC, realV, realF
+end)
+check(ok, "source lines: " .. tostring(err))
+
 -- Wishlist: the star of a recipe row puts the recipe in the character's
 -- own wishlist record; only recipes no guild member knows carry the star;
 -- a profession's own list gains no section; a merchant that sells a wished

@@ -63,8 +63,9 @@ their data.
   section **Not known in the guild** lists the recipes taught by an item
   that no member has learned yet. Select one to see the item that
   teaches it and where to find it: the vendors that sell it (zone,
-  faction, limited stock), the creatures or chests that drop it, the
-  quests that reward it. This comes from Classic data and can differ on
+  faction, limited stock, the reputation or seasonal event they ask
+  for), who teaches the recipe, the creatures or chests that drop it,
+  the quests that reward it. This comes from Classic data and can differ on
   your realm; a vendor you visited yourself is remembered and listed
   first, marked "seen in game".
 - **Wishlist**: click the star of a recipe nobody knows to wish it. The
