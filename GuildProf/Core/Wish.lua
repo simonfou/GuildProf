@@ -8,9 +8,6 @@ local _, ns = ...
 --
 -- SavedVariables layout:
 --   GuildProfDB.guilds[guildKey].wishes[owner] = { rev = n, data = "<EncodeIDs>" }
---
--- Sample lists (Wish.Sample) are kept in memory only, never synced, and
--- shown instead of the saved list of the same character.
 
 local Codec = ns.Codec
 
@@ -27,12 +24,10 @@ local Wish = ns.Store.New("wishes", function(data) return decode(data) ~= nil en
 ns.Wish = Wish
 Wish.MAX = MAX
 
-local samples = {} -- owner -> { rev = n, data = string }
-local sampling     -- true while Put writes a sample
-local wanters      -- recipeID -> sorted owners, rebuilt lazily
+local wanters -- recipeID -> sorted owners, rebuilt lazily
 
 -- Every change goes through one of these: the lookup is rebuilt after it.
-for _, name in ipairs({ "Bind", "Unbind", "Remove", "Rename" }) do
+for _, name in ipairs({ "Bind", "Unbind", "Put", "Remove", "Rename" }) do
 	local inner = Wish[name]
 	Wish[name] = function(...)
 		wanters = nil
@@ -40,30 +35,10 @@ for _, name in ipairs({ "Bind", "Unbind", "Remove", "Rename" }) do
 	end
 end
 
-local put = Wish.Put
-function Wish.Put(owner, rev, data)
-	wanters = nil
-	if not sampling then
-		return put(owner, rev, data)
-	end
-	if type(owner) ~= "string" or owner == "" or type(rev) ~= "number" or not decode(data) then
-		return false
-	end
-	local cur = samples[owner]
-	if cur and cur.rev >= rev then
-		return false
-	end
-	samples[owner] = { rev = rev, data = data }
-	return true
-end
-
 local function build()
 	wanters = {}
-	local shown = {}
-	for _, owner in ipairs(Wish.Owners()) do shown[owner] = Wish.Get(owner) end
-	for owner, w in pairs(samples) do shown[owner] = w end
-	for owner, w in pairs(shown) do
-		for _, id in ipairs(decode(w.data) or {}) do
+	for _, owner in ipairs(Wish.Owners()) do
+		for _, id in ipairs(decode(Wish.Get(owner).data) or {}) do
 			local l = wanters[id] or {}
 			l[#l + 1] = owner
 			wanters[id] = l
@@ -88,26 +63,4 @@ function Wish.All()
 		build()
 	end
 	return wanters
-end
-
--- Runs fn with Put writing samples instead of the saved lists.
-function Wish.Sample(fn)
-	sampling = true
-	local ok, err = pcall(fn)
-	sampling = false
-	if not ok then
-		error(err, 0)
-	end
-end
-
-function Wish.Sampled(owner)
-	return samples[owner]
-end
-
-function Wish.HasSamples()
-	return next(samples) ~= nil
-end
-
-function Wish.ClearSamples()
-	samples, wanters = {}, nil
 end

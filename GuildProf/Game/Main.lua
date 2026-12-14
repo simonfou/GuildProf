@@ -331,13 +331,10 @@ SlashCmdList.GUILDPROF = function(msg)
 		ns.Scan.Basic()
 		ns.Scan.Window()
 		ns.Print("scanned")
-	elseif cmd == "demo" then
-		ns.Print(ns.Demo.Toggle())
-		ns.UI.RefreshSoon()
 	elseif cmd == "debug" then
 		ns.db.debug = not ns.db.debug
 		ns.Print("debug", ns.db.debug and "on" or "off")
 	else
-		ns.Print("/gp, /gp status, /gp sync, /gp scan, /gp update, /gp demo, /gp debug")
+		ns.Print("/gp, /gp status, /gp sync, /gp scan, /gp update, /gp debug")
 	end
 end

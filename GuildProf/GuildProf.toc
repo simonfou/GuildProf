@@ -26,5 +26,4 @@ Game\Scan.lua
 Game\Merchant.lua
 Game\Mail.lua
 Game\Wishes.lua
-Game\Demo.lua
 Game\Main.lua

@@ -39,7 +39,6 @@ local L = {
 	WISH_TAB = "Wishlist",
 	WISH_TAB_HINT = "Recipes marked with the star, yours and other members', by profession",
 	WANTED_BY = "Wanted by",
-	WISH_SAMPLES = "Sample wishlists (/gp demo): made up, not these members' own.",
 	YOU = "You",
 	WISH_EMPTY = "Nothing yet: click the star of a recipe to add it.",
 	WISH_ADD = "Add to your wishlist",
@@ -892,9 +891,6 @@ local function entries()
 		-- The wishlist entry: every recipe the player or another member
 		-- wishes, one foldable group per profession, in the left column's
 		-- order.
-		if ns.Wish.HasSamples() then
-			list[#list + 1] = { kind = "note", warn = true, text = L.WISH_SAMPLES }
-		end
 		local any
 		for _, group in ipairs({ ns.CRAFTING, ns.GATHERING }) do
 			for _, sl in ipairs(group) do
@@ -1136,13 +1132,9 @@ local function refreshList()
 			r.text:SetFontObject("GameFontNormal")
 			r.text:SetTextColor(1, 0.6, 0.2)
 		elseif e.kind == "note" then
-			setRowText(r, e.warn and 4 or 16, e.text)
+			setRowText(r, 16, e.text)
 			r.text:SetFontObject("GameFontNormalSmall")
-			if e.warn then
-				r.text:SetTextColor(1, 0.6, 0.2)
-			else
-				r.text:SetTextColor(0.55, 0.55, 0.55)
-			end
+			r.text:SetTextColor(0.55, 0.55, 0.55)
 		elseif e.kind == "member" then
 			setRowText(r, 16, e.m.owner)
 			r.text:SetFontObject("GameFontNormalSmall")

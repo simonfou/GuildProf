@@ -719,23 +719,6 @@ do
 	check(table.concat(W.Wanters(20), ",") == "Ann,Good" and #W.Wanters(10) == 1 and #W.Wanters(99) == 0, "wanters per recipe, sorted")
 	check(W.Put("Ann", 3, "") and #W.Wanters(30) == 0 and table.concat(W.Wanters(20), ",") == "Good", "an empty list with a higher rev clears")
 	check(db.guilds.G.wishes.Ann.data == "", "the empty list is kept, so an older one cannot come back")
-
-	-- Samples: in memory, shown instead of the saved list of the same name,
-	-- and outside the digest the sync compares.
-	local digest = W.Digest()
-	W.Sample(function()
-		W.Put("Good", 1, C.EncodeIDs({ 77 }))
-		W.Put("Sam", 1, C.EncodeIDs({ 77, 10 }))
-	end)
-	check(W.HasSamples() and table.concat(W.Wanters(77), ",") == "Good,Sam" and table.concat(W.Wanters(10), ",") == "Sam",
-		"samples shown over the saved lists")
-	check(db.guilds.G.wishes.Sam == nil and db.guilds.G.wishes.Good.rev == 5 and W.Digest() == digest
-		and W.Get("Sam") == nil, "samples never reach the saved table or its digest")
-	check(W.Put("Later", 1, C.EncodeIDs({ 10 })) and db.guilds.G.wishes.Later ~= nil, "a list received meanwhile is saved")
-	local ok = pcall(W.Sample, function() error("boom") end)
-	check(not ok and W.Put("After", 1, "") and db.guilds.G.wishes.After ~= nil, "an error inside Sample does not leave it on")
-	W.ClearSamples()
-	check(not W.HasSamples() and #W.Wanters(77) == 0 and table.concat(W.Wanters(10), ",") == "Good,Later", "clearing brings the saved lists back")
 end
 
 do

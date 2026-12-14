@@ -932,10 +932,10 @@ ok, err = pcall(function()
 end)
 check(ok, "wishlist: " .. tostring(err))
 
--- Sample wishlists (/gp demo): a few members' names get a wishlist that
--- enters as a guild-channel message would. Nothing is sent, nothing is
--- saved, and the command again removes them. The wishlist entry then lists
--- what anyone wants and names who; the detail does too.
+-- Other members' wishlists, each arriving as its owner's guild message:
+-- the wishlist entry lists what anyone wants and names who; the detail,
+-- the tooltip of the teaching item and a loot roll do too. A wish stops
+-- showing once a member knows the recipe.
 ok, err = pcall(function()
 	local C = ns.Codec
 	local extras = { "Gil Demo", "Hana Demo", "Ivo Demo" }
@@ -943,19 +943,18 @@ ok, err = pcall(function()
 		ns.Store.Put(name, 1800001000, C.EncodeProfs({ [185] = { level = 10, max = 75 } }))
 	end
 	ns.UI.ToggleWish(12062)
-	runTimers(clock + 3) -- the player's own list goes out before the count starts
-	local sent = 0
-	local realSend = C_ChatInfo.SendAddonMessage
-	C_ChatInfo.SendAddonMessage = function(...) sent = sent + 1 return realSend(...) end
-	local heardBefore = {}
-	for k, v in pairs(ns.Sync.heard) do heardBefore[k] = v end
+	runTimers(clock + 3)
 	local realPrint, out = print, {}
-	local function demo()
-		out = {}
-		print = function(...) out[#out + 1] = table.concat({ ... }, " ") end
-		SlashCmdList.GUILDPROF("demo")
-		print = realPrint
-		runTimers(clock + 1)
+	-- Recipes an item teaches and nobody knows, besides the player's wish.
+	local u = {}
+	for id in pairs(ns.RecipeItems) do
+		if ns.Recipes[id] and ns.IsTracked(ns.Recipes[id][1]) and #ns.Index.Crafters(id) == 0 and id ~= 12062 then u[#u + 1] = id end
+	end
+	table.sort(u)
+	local function hear(member, rev, ids)
+		for _, text in ipairs(ns.Comm.Frame("r" .. member .. "\t" .. C.ToB36(rev) .. "\t" .. C.EncodeIDs(ids))) do
+			ns.Comm.OnMessage("GuildProf", text, "GUILD", member)
+		end
 	end
 	local function wishRows()
 		local list, note = {}, nil
@@ -971,24 +970,15 @@ ok, err = pcall(function()
 		if rawget(w, "sl") == "wish" then tab = w end
 	end
 
-	demo()
-	check(#out == 1 and out[1]:find("demo on: sample wishlists for ", 1, true), "the command says what it did: " .. tostring(out[1]))
-	check(sent == 0, "nothing is sent (" .. sent .. " messages)")
-	check(table.concat(ns.Wish.Owners(), ",") == ns.me, "nothing is saved: " .. table.concat(ns.Wish.Owners(), ","))
-	for k in pairs(ns.Sync.heard) do
-		check(heardBefore[k], "a sample does not count as hearing " .. k .. " on the guild channel")
-	end
-	local owners, emptied = 0, 0
-	for _, owner in ipairs(ns.Store.Owners()) do
-		local w = ns.Wish.Sampled(owner)
-		if w then
-			owners = owners + 1
-			check(out[1]:find(owner, 1, true), owner .. " is named by the command")
-			if w.rev == 2 and w.data == "" then emptied = emptied + 1 end
-		end
-	end
-	check(owners == 4 and ns.Wish.Sampled(ns.me) == nil, "four other members get a sample (" .. owners .. ")")
-	check(emptied == 1, "one of them emptied the list afterwards")
+	hear("Gil Demo", 1, { u[1], u[2], u[6] })
+	hear("Hana Demo", 1, { u[6], u[3] })
+	hear("Ivo Demo", 1, { u[4], 12062 })
+	hear("Bob Jones", 1, { u[5] })
+	hear("Bob Jones", 2, {})
+	runTimers(clock + 1)
+	check(table.concat(ns.Wish.Owners(), ",") == "Alice,Bob Jones,Gil Demo,Hana Demo,Ivo Demo",
+		"each list is kept under its sender: " .. table.concat(ns.Wish.Owners(), ","))
+	check(ns.Wish.Get("Bob Jones").data == "", "a list its owner emptied stays empty")
 	local ids, two = 0, nil
 	for id, list in pairs(ns.Wish.All()) do
 		ids = ids + 1
@@ -996,11 +986,10 @@ ok, err = pcall(function()
 	end
 	check(ids >= 6 and two ~= nil, "several recipes, one wanted by two members (" .. ids .. ")")
 	local _, sharing = ns.Wishes.WantedBy(12062)
-	check(#sharing == 1, "the player's own wish is on a member's sample too")
+	check(#sharing == 1, "the player's own wish is on a member's list too")
 
 	tab:Click()
-	local list, marker = wishRows()
-	check(marker == ns.UI.L.WISH_SAMPLES, "the entry says the lists are samples: " .. tostring(marker))
+	local list = wishRows()
 	check(#list == ids and tab.text:GetText():find("  |cffaaaaaa" .. ids .. "|r", 1, true),
 		"the entry lists and counts every wished recipe: " .. #list .. " rows, " .. tab.text:GetText())
 	local known, unknown = 0, 0
@@ -1075,11 +1064,13 @@ ok, err = pcall(function()
 	GameTooltip.AddLine = nil
 	check(#lines == 0, "and its item's tooltip says nothing")
 
-	demo()
-	check(#out == 1 and out[1]:find("demo off", 1, true) and sent == 0, "the command again removes them: " .. tostring(out[1]))
-	check(#ns.Wish.Wanters(12062) == 1 and not ns.Wish.HasSamples(), "no sample left")
-	list, marker = wishRows()
-	check(marker == nil, "and the samples' marker")
+	-- The members' lists gone: the entry is the player's own again.
+	for _, name in ipairs({ "Gil Demo", "Hana Demo", "Ivo Demo", "Bob Jones" }) do
+		ns.Wish.Remove(name)
+		ns.Sync.heard[name] = nil
+	end
+	ns.UI.Refresh()
+	list = wishRows()
 	check(#list == 1 and list[1].entry.id == 12062 and list[1].count:GetText() == "", "the entry is back to the player's own wish")
 	list[1]:Click("LeftButton")
 	check(d.wanted:IsShown() and d.wanted:GetText() == "You", "the detail names the player alone: " .. tostring(d.wanted:GetText()))
@@ -1087,14 +1078,13 @@ ok, err = pcall(function()
 	local _, note = wishRows()
 	check(note == ns.UI.L.WISH_EMPTY and not d.wanted:IsShown(), "nothing wished: the note, and no wanted line")
 
-	C_ChatInfo.SendAddonMessage = realSend
 	for _, name in ipairs(extras) do ns.Store.Remove(name) end
 	runTimers(clock + 3)
 	for _, w in ipairs(created) do
 		if rawget(w, "sl") == 197 then w:Click() end
 	end
 end)
-check(ok, "demo: " .. tostring(err))
+check(ok, "members' wishlists: " .. tostring(err))
 
 -- The left column fits the window: on the guild frame the window is
 -- shorter, and its entries move closer instead of running into the member
