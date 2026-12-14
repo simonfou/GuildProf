@@ -59,6 +59,23 @@ their data.
   to link it in chat, or with the auction house open, to search for it;
   click a member to see only their recipes; right-click a member
   or click a crafter to whisper them.
+- **Recipes nobody knows**: at the bottom of each profession, the folded
+  section **Not known in the guild** lists the recipes taught by an item
+  that no member has learned yet. Select one to see the item that
+  teaches it and where to find it: the vendors that sell it (zone,
+  faction, limited stock), the creatures or chests that drop it, the
+  quests that reward it. This comes from Classic data and can differ on
+  your realm; a vendor you visited yourself is remembered and listed
+  first, marked "seen in game".
+- **Wishlist**: click the star of a recipe nobody knows to wish it. The
+  **Wishlist** entry at the top of the left column lists what every
+  member wishes, by profession, with who wishes it. The tooltip of an
+  item that teaches a wished recipe names those members wherever the
+  item shows up (a loot roll, a bag, a vendor), so a pattern that drops
+  in a dungeon can go to the member who wants it. A loot roll on such an
+  item also prints a line in your own chat, and so does a vendor selling
+  a recipe from your list. A wish ends on its own once a guild member
+  knows the recipe.
 - **Work order by mail**: at a mailbox, select a recipe, tick the
   reagents you send (ticked by default when your bags hold enough; the
   crafter uses their own for the others), then click the mail icon at
@@ -87,6 +104,8 @@ their data.
   roster looks incomplete, or when most records would go at once.
 - Two members who both missed a change while offline get it at the next
   login or **Sync now** of either one.
+- Wishlists are shared between members on version 1.3.0 or later; an
+  older copy ignores them.
 - The auction house search takes items only: shift-clicking a recipe
   that creates no item (an enchantment, for example) does nothing there.
 
@@ -97,7 +116,9 @@ recipe) with a revision number; the newest revision wins. A login sends
 the addon version and a single digest of everything the player knows;
 when the digest matches, nothing else is sent. When it differs, one guild
 member answers and the two compare per-bucket digests by whisper, then
-exchange only the records that differ. Details and measured message counts: [docs/design.md](docs/design.md).
+exchange only the records that differ. Wishlists are a second, much
+smaller table shared the same way. Details and measured message counts:
+[docs/design.md](docs/design.md).
 
 Everything stays within the guild: messages go on the guild channel, and
 whispers count only from players heard there. Another guild using the
