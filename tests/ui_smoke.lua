@@ -791,11 +791,12 @@ ok, err = pcall(function()
 	ns.db.seen = { [17017] = { [12944] = { name = "Lokhtos Darkbargainer", map = 1453, limited = true, at = 1 } } }
 	local seenText, fromData = where(17017)
 	local _, rows = seenText:gsub("Sold by", "")
-	check(rows == 1 and seenText:find("Thorium Brotherhood - Honored, |cff40c040" .. ns.UI.L.SEEN, 1, true) and not fromData,
-		"a vendor seen in game shows once, with the standing of the data: " .. seenText)
+	check(rows == 1 and seenText:find("Thorium Brotherhood - Honored, |cff40c040" .. ns.UI.L.SEEN, 1, true) and fromData,
+		"a vendor seen in game shows once, with the standing of the data, which counts as data: " .. seenText)
+	ns.db.seen = { [7114] = { [1] = { name = "Somebody", map = 1453, at = 1 } } }
+	local _, plain = where(254681)
+	check(not plain, "an item without data has no line from the data")
 	ns.db.seen = nil
-	local _, again = where(17017)
-	check(again, "and the data's row counts as data again")
 	C_Map, CreateVector2D, UnitFactionGroup = realC, realV, realF
 end)
 check(ok, "source lines: " .. tostring(err))

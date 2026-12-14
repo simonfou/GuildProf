@@ -165,12 +165,22 @@ def main():
             return events.get(next(iter(found[0])))
         return None
 
-    # Loot: a negative mincountOrRef points at a reference table.
+    # Loot: a negative mincountOrRef points at a reference table. The rows
+    # of a group without a chance share what the others leave.
     def load(table):
+        rows = list(q(
+            f"select entry, item, ChanceOrQuestChance, mincountOrRef, groupid from {table} "
+            "where patch_min <= ? and patch_max >= ?", (PATCH, PATCH)))
+        given, equal = collections.Counter(), collections.Counter()
+        for entry, item, chance, ref, group in rows:
+            if chance:
+                given[entry, group] += abs(chance)
+            else:
+                equal[entry, group] += 1
         d = collections.defaultdict(list)
-        for entry, item, chance, ref in q(
-                f"select entry, item, ChanceOrQuestChance, mincountOrRef from {table} "
-                "where patch_min <= ? and patch_max >= ?", (PATCH, PATCH)):
+        for entry, item, chance, ref, group in rows:
+            if not chance and group:
+                chance = max(0, 100 - given[entry, group]) / equal[entry, group]
             d[entry].append((item, abs(chance), ref))
         return d
 

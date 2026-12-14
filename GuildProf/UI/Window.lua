@@ -332,7 +332,8 @@ local function sourceLines(item)
 			end
 			if v.seen then
 				notes[#notes + 1] = "|cff40c040" .. L.SEEN .. "|r"
-			else
+			end
+			if not v.seen or v[6] or v[7] then
 				fromData = true
 			end
 			local zone = placeName(v[3])
