@@ -61,6 +61,9 @@ local L = {
 	STANDINGS = { [4] = "Friendly", [5] = "Honored", [6] = "Revered", [7] = "Exalted" },
 	MORE_VENDORS = "+%s more vendors",
 	MORE_CREATURES = "+%s more creatures",
+	DROPPED_BY_LIST = "Dropped by:",
+	SHOW_ALL = "Click to list them all",
+	SHOW_LESS = "Click to shorten the list",
 	LIMITED = "limited stock",
 	CLASSIC = "Classic data",
 	SEEN = "seen in game",
@@ -252,6 +255,7 @@ local function placeName(place)
 end
 
 local SHOWN_VENDORS, SHOWN_CREATURES = 4, 3
+local listedItem -- the recipe item whose sources are listed in full
 
 -- Vendors seen in game by this account, as rows shaped like the data's
 -- { npcID, name, place, side, limitedStock }, marked with `seen`.
@@ -288,9 +292,12 @@ local function placedNames(rows, nameAt, max)
 	return table.concat(names, ", ")
 end
 
--- Returns the lines and whether any of them comes from the generated data.
-local function sourceLines(item)
+-- Returns the lines, whether any of them comes from the generated data,
+-- and whether a list is cut short. `all` lists every vendor and creature,
+-- the creatures one per line.
+local function sourceLines(item, all)
 	local lines = {}
+	local cut = false
 	local src = ns.RecipeSources and ns.RecipeSources[item] or {}
 	local fromData = false
 	local list = seenVendors(item)
@@ -314,8 +321,9 @@ local function sourceLines(item)
 			if not known[v[1]] and v[4] and mine and v[4] ~= mine then list[#list + 1] = v end
 		end
 		for i, v in ipairs(list) do
-			if i > SHOWN_VENDORS then
+			if i > SHOWN_VENDORS and not all then
 				lines[#lines + 1] = L.MORE_VENDORS:format(#list - SHOWN_VENDORS)
+				cut = true
 				break
 			end
 			local notes = {}
@@ -367,7 +375,18 @@ local function sourceLines(item)
 	end
 	if src.d then
 		local shown = math.min(#src.d, SHOWN_CREATURES)
-		lines[#lines + 1] = L.DROPPED_BY:format(placedNames(src.d, 2, shown))
+		if all and #src.d > shown then
+			shown = #src.d
+			lines[#lines + 1] = L.DROPPED_BY_LIST
+			for i = 1, shown do
+				local zone = placeName(src.d[i][3])
+				lines[#lines + 1] = "  " .. src.d[i][2] .. (zone and (" (" .. zone .. ")") or "")
+			end
+		else
+			lines[#lines + 1] = L.DROPPED_BY:format(placedNames(src.d, 2, shown))
+			cut = cut or #src.d > shown
+		end
+		-- Creatures the data counts without naming them stay a number.
 		if (src.n or 0) > shown then
 			lines[#lines + 1] = L.MORE_CREATURES:format(src.n - shown)
 		end
@@ -392,7 +411,7 @@ local function sourceLines(item)
 	if src.t or src.d or src.w or src.p or src.q or src.o or src.f then
 		fromData = true
 	end
-	return lines, fromData
+	return lines, fromData, cut
 end
 
 UI.SourceLines = sourceLines
@@ -406,7 +425,11 @@ local function sourceNotes(item, fromData)
 		if src.u then
 			notes[#notes + 1] = L.WHERE_UNSURE
 		end
-		notes[#notes + 1] = src.s == 2 and L.WHERE_FOREVERDB or src.s == 3 and L.WHERE_BOTH or L.WHERE_CLASSIC
+		-- The credit ForeverDB's data asks for, and the caveat of the
+		-- Classic world; an entry from neither (4) carries no line.
+		if src.s ~= 4 then
+			notes[#notes + 1] = src.s == 2 and L.WHERE_FOREVERDB or src.s == 3 and L.WHERE_BOTH or L.WHERE_CLASSIC
+		end
 	end
 	return notes
 end
@@ -632,6 +655,14 @@ local function buildDetail(parent)
 	d.where:SetJustifyV("TOP")
 	d.where:SetWordWrap(true)
 	d.where:SetSpacing(3)
+	-- A click on the sources lists every vendor and creature, or shortens
+	-- the lists again.
+	d.whereClick = CreateFrame("Button", nil, d)
+	d.whereClick:SetAllPoints(d.where)
+	d.whereClick:SetScript("OnClick", function(self)
+		listedItem = listedItem ~= self.sourceItem and self.sourceItem or nil
+		UI.Refresh()
+	end)
 
 	-- Who has the recipe on a wishlist.
 	d.wantedTitle = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -674,6 +705,7 @@ local function refreshDetail()
 	d.taught:Hide()
 	d.whereTitle:Hide()
 	d.where:Hide()
+	d.whereClick:Hide()
 	d.wantedTitle:Hide()
 	d.wanted:Hide()
 	if not shown then
@@ -746,7 +778,12 @@ local function refreshDetail()
 			d.taught.text:SetTextColor(qualityColor(item))
 			d.taughtTitle:Show()
 			d.taught:Show()
-			local lines, fromData = sourceLines(item)
+			local lines, fromData, cut = sourceLines(item, listedItem == item)
+			if cut or listedItem == item then
+				lines[#lines + 1] = "|cff66bbff" .. (cut and L.SHOW_ALL or L.SHOW_LESS) .. "|r"
+			end
+			d.whereClick.sourceItem = item
+			d.whereClick:SetShown(cut or listedItem == item)
 			for _, note in ipairs(sourceNotes(item, fromData)) do
 				lines[#lines + 1] = "|cff808080" .. note .. "|r"
 			end

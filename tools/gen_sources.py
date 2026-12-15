@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate GuildProf/Data/Sources.lua: where recipe items come from.
 
-Usage: python3 -I tools/gen_sources.py <mangos.sqlite> [<profession_tooltip> <Faction.csv>]
-           > GuildProf/Data/Sources.lua
+Usage: python3 -I tools/gen_sources.py <mangos.sqlite> [<profession_tooltip> <Faction.csv>
+           [<questiedb> <db2_dir>]] > GuildProf/Data/Sources.lua
 
 <mangos.sqlite> is the SQLite build of the vmangos world database
 (github.com/vmangos/core, release db_latest), read at patch 1.12: the
@@ -11,25 +11,39 @@ Tooltip, whose Data/RecipeSources.lua holds the recipe sources of
 ForeverDB.net (GPL-3.0, credit required) for this client; <Faction.csv> is
 the client's Faction table (wago.tools/db2/Faction/csv), which names the
 factions. Without the last two, only the Classic world is described.
+<questiedb> is the folder of the addon QuestieDB built for this client
+(QuestieDB_Forever.toc holds its data); <db2_dir> holds the client tables
+AreaTable, UiMapAssignment, DungeonEncounter and Map as CSV
+(wago.tools/db2/<Table>/csv), which name its zones and tie a boss to its
+dungeon.
 
 The recipe items are read from GuildProf/Data/Recipes.lua; what another
 item teaching the same recipe offers is listed under the recipe's item.
 The game client holds no vendor lists or loot tables: an item neither
 source knows gets no entry. Where both sources know an item, the Classic
 rows stay and what ForeverDB adds is merged in; the comparison of the two
-is printed on stderr.
+is printed on stderr. QuestieDB comes last: it gives an entry to the items
+the first two leave without one and adds the vendors, creatures, quests
+and containers they lack. No row of theirs is removed, since QuestieDB has
+no limited stock, price, reputation or drop chance; where it differs is
+printed on stderr.
 """
+import base64
 import collections
 import csv
+import glob
 import os
 import re
 import sqlite3
+import struct
 import sys
 
 PATCH = 10          # vmangos patch index of 1.12
 BUILD = 5875        # client build of 1.12
 WORLD_DROP = 50     # more creatures than this: a world drop
-LISTED = 5          # creatures named for a specific drop
+LISTED = WORLD_DROP  # creatures named for a specific drop: all of them
+POCKETS = 5         # creatures named for a pickpocket
+CONTAINERS = 3      # chests and containers named
 FLOOR = 1.0         # chance in percent under which a secondary source is left out
 NAMED_TRAINERS = 3  # more trainers than this: only their number
 SPREAD = 1500       # spawns farther apart than this (yards) name no place
@@ -96,6 +110,182 @@ def foreverdb(folder, faction_csv):
     with open(faction_csv, encoding="utf-8", newline="") as f:
         factions = {int(r["ID"]): r["Name_lang"] for r in csv.DictReader(f)}
     return lua_pairs(head), npcs, names, factions, stamp.group(1) if stamp else "unknown"
+
+
+def cbor(data, at=0):
+    """Decodes one CBOR value of `data` from `at`: (value, next position)."""
+    head = data[at]
+    major, info = head >> 5, head & 31
+    at += 1
+    if info < 24:
+        n = info
+    elif info < 28:
+        size = 1 << (info - 24)
+        n = int.from_bytes(data[at:at + size], "big")
+        at += size
+    else:
+        raise ValueError("CBOR: length form %d is not handled" % info)
+    if major == 0:
+        return n, at
+    if major == 1:
+        return -1 - n, at
+    if major == 2:
+        return data[at:at + n], at + n
+    if major == 3:
+        return data[at:at + n].decode("utf-8"), at + n
+    if major == 4:
+        out = []
+        for _ in range(n):
+            value, at = cbor(data, at)
+            out.append(value)
+        return out, at
+    if major == 5:
+        out = {}
+        for _ in range(n):
+            key, at = cbor(data, at)
+            out[key], at = cbor(data, at)
+        return out, at
+    if major == 7:
+        if info in (20, 21):
+            return info == 21, at
+        if info in (22, 23):
+            return None, at
+        if info in (25, 26, 27):
+            size = 1 << (info - 24)
+            return struct.unpack(">" + "efd"[info - 25], data[at - size:at])[0], at
+    raise ValueError("CBOR: type %d/%d is not handled" % (major, info))
+
+
+class QuestieDB:
+    """QuestieDB's data for one client, read from its TOC as text.
+
+    The TOC stores each record as metadata lines: "## X-<Kind>-<id>-S" is a
+    base64 CBOR row of the scalar fields and "## X-<Kind>-<id>-<field>" one
+    table field, with the field numbers of the addon's src/meta files. A
+    value "~N~" stands for N parts "-1" to "-N" to join. A Lua table whose
+    keys run from 1 is stored as an array."""
+    NAME = 1
+    ITEM_NPC_DROPS, ITEM_OBJECT_DROPS, ITEM_ITEM_DROPS, ITEM_QUESTS, ITEM_VENDORS = 2, 3, 4, 6, 14
+    NPC_MIN_LEVEL, NPC_MAX_LEVEL, NPC_RANK, NPC_SPAWNS, NPC_ZONE, NPC_SIDE = 4, 5, 6, 7, 9, 13
+    OBJECT_SPAWNS, OBJECT_ZONE = 4, 5
+    BOSS = 3
+
+    def __init__(self, folder):
+        tocs = sorted(glob.glob(os.path.join(folder, "QuestieDB_Forever.toc")) or glob.glob(os.path.join(folder, "*.toc")))
+        self.store = {}
+        with open(tocs[0], encoding="utf-8-sig") as f:
+            for line in f:
+                m = re.match(r"## ([^:]+): (.*)$", line.rstrip("\r\n"))
+                if m:
+                    self.store[m.group(1)] = m.group(2)
+        self.version = self.store.get("Version", "unknown")
+        # Zone symbols of the addon: an ID the client has no area for (a
+        # floor of an instance) is named after the zone whose symbol it extends.
+        self.zone_symbols = {}
+        path = os.path.join(folder, "src", "corrections", "enum", "zones.lua")
+        if os.path.exists(path):
+            for name, zone in re.findall(r"^\s*([A-Z0-9_]+) = (\d+),", open(path, encoding="utf-8").read(), re.M):
+                self.zone_symbols.setdefault(int(zone), name)
+
+    def _value(self, key):
+        stored = self.store.get(key)
+        if stored is None:
+            return None
+        parts = re.match(r"^~(\d+)~$", stored)
+        if parts:
+            stored = "".join(self.store["%s-%d" % (key, n)] for n in range(1, int(parts.group(1)) + 1))
+        data = base64.b64decode(stored + "=" * (-len(stored) % 4))
+        value, end = cbor(data)
+        if end != len(data):
+            raise ValueError("QuestieDB: trailing bytes in " + key)
+        return value
+
+    @staticmethod
+    def _keyed(value):
+        """A Lua table as a dict: an array becomes {1: ..., 2: ...}."""
+        if isinstance(value, list):
+            return {i + 1: v for i, v in enumerate(value)}
+        return value or {}
+
+    def record(self, kind, entity, tables=()):
+        """{field: value} of an entity, names as str; None when it is absent."""
+        row = self._value("X-%s-%d-S" % (kind, entity))
+        if row is None:
+            return None
+        out = {}
+        for field, value in self._keyed(row).items():
+            if isinstance(field, int):
+                out[field] = value.decode("utf-8") if isinstance(value, bytes) else value
+        for field in tables:
+            value = self._value("X-%s-%d-%d" % (kind, entity, field))
+            if value:
+                out[field] = value
+        return out
+
+    def item(self, entity):
+        return self.record("Item", entity, (self.ITEM_NPC_DROPS, self.ITEM_OBJECT_DROPS, self.ITEM_ITEM_DROPS,
+                                            self.ITEM_QUESTS, self.ITEM_VENDORS))
+
+    def npc(self, entity):
+        return self.record("Npc", entity, (self.NPC_SPAWNS,))
+
+    def game_object(self, entity):
+        return self.record("Object", entity, (self.OBJECT_SPAWNS,))
+
+    def zone_of(self, rec, spawns_field, zone_field):
+        """The zone holding most of a record's spawns, else its zone field."""
+        spawns = self._keyed(rec.get(spawns_field))
+        if spawns:
+            return max(sorted(spawns), key=lambda z: len(spawns[z]))
+        return rec.get(zone_field) or None
+
+
+class ClientWorld:
+    """Zone and dungeon names from the client's own tables."""
+
+    def __init__(self, folder, zone_symbols):
+        def table(name):
+            paths = sorted(glob.glob(os.path.join(folder, name + ".csv")) + glob.glob(os.path.join(folder, name + "-*.csv")))
+            if not paths:
+                raise SystemExit("missing %s CSV in %s" % (name, folder))
+            with open(paths[-1], encoding="utf-8", newline="") as f:
+                return list(csv.DictReader(f))
+
+        self.areas = {int(r["ID"]): (r["AreaName_lang"], int(r["ParentAreaID"])) for r in table("AreaTable")}
+        self.ui_maps = {}
+        for r in table("UiMapAssignment"):
+            if int(r["AreaID"]):
+                self.ui_maps.setdefault(int(r["AreaID"]), int(r["UiMapID"]))
+        maps = {int(r["ID"]): r["MapName_lang"] for r in table("Map")}
+        found = collections.defaultdict(set)
+        for r in table("DungeonEncounter"):
+            if int(r["MapID"]) in maps:
+                found[r["Name_lang"].lower()].add(maps[int(r["MapID"])])
+        # A boss name that belongs to one dungeon only names that dungeon.
+        self.encounters = {name: next(iter(where)) for name, where in found.items() if len(where) == 1}
+        self.zone_symbols = zone_symbols
+
+    def place(self, zone):
+        """A zone as Lua: the UI map ID of the zone or of the zone around
+        it, else the name of its outermost area, else false."""
+        if zone not in self.areas and zone in self.zone_symbols:
+            symbol = self.zone_symbols[zone]
+            inside = [(len(s), z) for z, s in self.zone_symbols.items()
+                      if z in self.areas and symbol.startswith(s + "_")]
+            zone = max(inside)[1] if inside else zone
+        seen = set()
+        while zone in self.areas and zone not in seen:
+            if zone in self.ui_maps:
+                return str(self.ui_maps[zone])
+            seen.add(zone)
+            parent = self.areas[zone][1]
+            if parent not in self.areas:
+                return lua_str(self.areas[zone][0])
+            zone = parent
+        return "false"
+
+    def dungeon_of(self, name):
+        return self.encounters.get(name.lower())
 
 
 def main():
@@ -363,7 +553,7 @@ def main():
                 pockets[cid] = max(pockets.get(cid, 0), chance)
         pockets = sorted((c for c in pockets if pockets[c] >= FLOOR), key=lambda c: (-pockets[c], creatures[c][0], c))
         if pockets:
-            e["p"] = [(c, creatures[c][0], place(c)) for c in pockets[:LISTED]]
+            e["p"] = [(c, creatures[c][0], place(c)) for c in pockets[:POCKETS]]
         if item in rewards:
             e["q"] = sorted(rewards[item])[:3]
         # Chests and containers, merged by name: without a vendor or a
@@ -382,7 +572,7 @@ def main():
         if vendors or droppers:
             names = [n for n in names if holds[n][0] >= FLOOR]
         if names:
-            e["o"] = [(n, gathered(holds[n][1])) for n in names[:3]]
+            e["o"] = [(n, gathered(holds[n][1])) for n in names[:CONTAINERS]]
         waters = fishing_loot.get(item, {})
         waters = sorted({areas[a] for a in waters if waters[a] >= FLOOR and a in areas})
         if waters:
@@ -555,7 +745,7 @@ def main():
                     used = True
                 elif ("o", str(oid)) in rare and (e.get("v") or e.get("d") or "w" in e):
                     report["drop objects under the floor, left out"] += 1
-                elif len(e.get("o", [])) < 3:
+                elif len(e.get("o", [])) < CONTAINERS:
                     same = oid in objects and objects[oid][0] == name
                     e.setdefault("o", []).append((name, gathered(object_spawns.get(oid)) if same else "false"))
                     report["drop objects added"] += 1
@@ -605,6 +795,164 @@ def main():
         for k, rows in differ.items():
             print(f"  differs, {k}: {len(rows)}: {rows[:8]}", file=sys.stderr)
 
+    questie = None
+    if len(sys.argv) > 5:
+        questie = QuestieDB(sys.argv[4])
+        world = ClientWorld(sys.argv[5], questie.zone_symbols)
+        report = collections.Counter()
+        differ = collections.defaultdict(list)
+        npc_cache = {}
+
+        def npc(cid):
+            if cid not in npc_cache:
+                rec = questie.npc(cid)
+                npc_cache[cid] = rec if rec and rec.get(questie.NAME) else None
+            return npc_cache[cid]
+
+        def npc_place(rec):
+            zone = questie.zone_of(rec, questie.NPC_SPAWNS, questie.NPC_ZONE)
+            where = world.place(zone) if zone else "false"
+            if where == "false":
+                dungeon = world.dungeon_of(rec[questie.NAME])
+                where = lua_str(dungeon) if dungeon else "false"
+            return where
+
+        def is_boss(rec):
+            return rec.get(questie.NPC_RANK) == questie.BOSS or world.dungeon_of(rec[questie.NAME]) is not None
+
+        # What QuestieDB lists for a recipe's item and for the other items
+        # teaching the same recipe, in its order, without repeats.
+        fields = (("v", questie.ITEM_VENDORS), ("d", questie.ITEM_NPC_DROPS), ("o", questie.ITEM_OBJECT_DROPS),
+                  ("c", questie.ITEM_ITEM_DROPS), ("q", questie.ITEM_QUESTS))
+        by_item = {}
+        for item, main in sorted(wanted.items()):
+            rec = questie.item(item)
+            if rec is None:
+                continue
+            f = by_item.setdefault(main, {key: [] for key, _ in fields})
+            for key, field in fields:
+                for value in rec.get(field) or []:
+                    if value not in f[key]:
+                        f[key].append(value)
+        report["recipe items QuestieDB has no record for"] = len(set(wanted.values()) - set(by_item))
+
+        for item, f in sorted(by_item.items()):
+            e = entries.get(item, {})
+            existed = bool(e)
+            sourced = bool(e.get("v") or e.get("d") or "w" in e)
+
+            # Vendors: the rows of the other sources stay, with what they
+            # know of stock, price and reputation; QuestieDB adds the rest.
+            rows = e.get("v", [])
+            have = {r["id"] for r in rows}
+            listed = [cid for cid in f["v"] if npc(cid)]
+            report["vendors without a name, left out"] += len(f["v"]) - len(listed)
+            if have or listed:
+                kind = ("same vendors" if have == set(listed) else "only in QuestieDB" if not have
+                        else "only in the other sources" if not listed
+                        else "QuestieDB lists more" if have < set(listed)
+                        else "the other sources list more" if have > set(listed)
+                        else "each lists vendors the other lacks")
+                report["items with vendors: " + kind] += 1
+                if kind == "each lists vendors the other lacks":
+                    differ["vendor sets"].append(item)
+            new = []
+            for cid in listed:
+                if cid in have:
+                    report["vendor rows in both"] += 1
+                    continue
+                rec = npc(cid)
+                faction = rec.get(questie.NPC_SIDE)
+                new.append({"id": cid, "name": rec[questie.NAME], "place": npc_place(rec),
+                            "side": faction if faction in ("A", "H") else None,
+                            "limited": False, "rep": None, "note": None})
+            if new:
+                report["vendor rows added"] += len(new)
+                e["v"] = rows + sorted(new, key=lambda r: (r["name"], r["id"]))
+
+            # Creatures: QuestieDB has no chances, so the bosses and the
+            # elites come first. A list of the other sources is left as it
+            # is; a world drop keeps its line and gains the bosses.
+            droppers = [(cid, npc(cid)) for cid in f["d"] if npc(cid)]
+            report["drop creatures without a name, left out"] += len(f["d"]) - len(droppers)
+            droppers.sort(key=lambda d: (not is_boss(d[1]), not d[1].get(questie.NPC_RANK), d[1][questie.NAME], d[0]))
+            named = [(cid, rec[questie.NAME], npc_place(rec)) for cid, rec in droppers]
+            bosses = any(is_boss(rec) for _, rec in droppers)
+            if "d" in e and droppers:
+                ours, theirs = {r[0] for r in e["d"]}, {cid for cid, _ in droppers}
+                kind = ("all in QuestieDB" if ours <= theirs else "none in QuestieDB" if not ours & theirs
+                        else "some in QuestieDB")
+                report["items with listed drop creatures: " + kind] += 1
+                if kind == "none in QuestieDB":
+                    differ["drop creatures"].append(item)
+            elif "w" in e and droppers:
+                if len(droppers) > WORLD_DROP:
+                    report["world drops QuestieDB also spreads over many creatures"] += 1
+                elif bosses or e["w"] is True:
+                    # "Various creatures" gives way to their names; a level
+                    # range stays next to the bosses.
+                    e["d"], e["n"] = named, len(named)
+                    if e["w"] is True:
+                        del e["w"]
+                    report["world drops that gain named creatures"] += 1
+                    report["drop creatures added"] += len(named)
+                else:
+                    report["world drops left as they are, no boss among the creatures"] += 1
+            elif droppers:
+                if len(droppers) > WORLD_DROP:
+                    lo = sorted(rec.get(questie.NPC_MIN_LEVEL) or 0 for _, rec in droppers)
+                    hi = sorted(rec.get(questie.NPC_MAX_LEVEL) or 0 for _, rec in droppers)
+                    lo, hi = lo[len(lo) // 10], hi[len(hi) * 9 // 10]
+                    e["w"] = (lo, hi) if lo and hi else True
+                    report["world drops added"] += 1
+                else:
+                    e["d"], e["n"] = named, len(named)
+                    report["drop creatures added"] += len(named)
+                    report["items that gain drop creatures"] += 1
+
+            titles = []
+            for quest in f["q"]:
+                rec = questie.record("Quest", quest)
+                if rec and rec.get(questie.NAME) and rec[questie.NAME] not in titles:
+                    titles.append(rec[questie.NAME])
+            added = [t for t in titles if t not in e.get("q", [])]
+            report["quests in both"] += len(titles) - len(added)
+            if added:
+                report["quests added"] += len(added)
+                e["q"] = (e.get("q", []) + added)[:3]
+
+            # Chests and containers: without chances, only for an item no
+            # vendor and no creature gives.
+            if "o" not in e and not sourced and not e.get("d") and "w" not in e:
+                holds = {}
+                for oid in f["o"]:
+                    rec = questie.game_object(oid)
+                    if rec and rec.get(questie.NAME):
+                        zone = questie._keyed(rec.get(questie.OBJECT_SPAWNS))
+                        where = world.place(next(iter(zone))) if len(zone) == 1 else "false"
+                        holds.setdefault(rec[questie.NAME], set()).add(where)
+                for container in f["c"]:
+                    rec = questie.record("Item", container)
+                    if rec and rec.get(questie.NAME):
+                        holds.setdefault(rec[questie.NAME], set()).add("false")
+                if holds:
+                    e["o"] = [(n, next(iter(w)) if len(w) == 1 else "false") for n, w in sorted(holds.items())][:CONTAINERS]
+                    report["chests and containers added"] += len(e["o"])
+            elif f["o"] or f["c"]:
+                report["items whose chests and containers are left out next to another source"] += 1
+
+            if e and not existed:
+                e["s"] = 4
+                entries[item] = e
+                report["items only in QuestieDB"] += 1
+            elif e:
+                report["items in QuestieDB and another source"] += 1
+        print("QuestieDB " + questie.version + ":", file=sys.stderr)
+        for k, v in sorted(report.items()):
+            print(f"  {k}: {v}", file=sys.stderr)
+        for k, rows in differ.items():
+            print(f"  differs, {k}: {len(rows)}: {rows[:8]}", file=sys.stderr)
+
     def vendor(r):
         rep = "false"
         if r["rep"]:
@@ -626,6 +974,9 @@ def main():
         out.write("-- (GPL-3.0 section 7(b)). Its recipe sources (" + stamp + ") are read from\n")
         out.write("-- the addon Profession Tooltip; parts of them are Classic data (CMaNGOS\n")
         out.write("-- classic-db, GPL-3.0) until players confirm them on this client.\n")
+    if questie:
+        out.write("-- Vendors, creatures, quests and containers the two lack come from QuestieDB\n")
+        out.write("-- " + questie.version + " (github.com/Questie/QuestieDB, GPL-3.0).\n")
     out.write("-- A place is an instance name, a UI map ID, a world point { continent, x, y }\n")
     out.write("-- whose zone the client names, or false. A reputation is { faction name,\n")
     out.write("-- standing } with 4 for Friendly up to 7 for Exalted, false for a standing\n")
@@ -635,8 +986,9 @@ def main():
     out.write("--           reputation, note (an event, a class, a price) or false,\n")
     out.write("--           true when ForeverDB lists vendors for the item and this one was\n")
     out.write("--           not seen on this client }, ... }: those seen on it first,\n")
-    out.write("--   d = { { npcID, name, place }, ... }: creatures that drop it, likeliest first,\n")
-    out.write("--   n = how many creatures drop it,\n")
+    out.write("--   d = { { npcID, name, place }, ... }: creatures that drop it, likeliest\n")
+    out.write("--       first where a chance is known, else bosses and elites first,\n")
+    out.write("--   n = how many creatures drop it, the unnamed ones included,\n")
     out.write("--   w = { minLevel, maxLevel } of the creatures of a world drop, or true,\n")
     out.write("--   p = { { npcID, name, place }, ... }: creatures it is pickpocketed from,\n")
     out.write("--   q = { quest title, ... },\n")
@@ -646,8 +998,8 @@ def main():
     out.write("--       recipe itself; a number when it is any profession trainer, \"A\" or\n")
     out.write("--       \"H\" when it is those of one side,\n")
     out.write("--   u = true: not confirmed on this client,\n")
-    out.write("--   s = 2 when the entry comes from ForeverDB, 3 from both sources; absent:\n")
-    out.write("--       from the Classic world }\n")
+    out.write("--   s = 2 when the entry comes from ForeverDB, 3 from ForeverDB and the\n")
+    out.write("--       Classic world, 4 from QuestieDB alone; absent: from the Classic world }\n")
     out.write("ns.RecipeSources = {\n")
     counts = collections.Counter()
     labels = (("v", "vendor"), ("w", "world drop"), ("d", "creature drop"), ("p", "pickpocket"), ("q", "quest"),

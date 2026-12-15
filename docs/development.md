@@ -28,8 +28,8 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
   Regenerate after a client patch. The tables ItemEffect, ItemXItemEffect
   and ItemSparse give the item that teaches each recipe.
 - Recipe sources: `GuildProf/Data/Sources.lua` is generated from the
-  recipe items of `Recipes.lua` and three inputs:
-  `python3 -I tools/gen_sources.py <mangos.sqlite> <profession_tooltip> <Faction.csv> > GuildProf/Data/Sources.lua`.
+  recipe items of `Recipes.lua` and five inputs:
+  `python3 -I tools/gen_sources.py <mangos.sqlite> <profession_tooltip> <Faction.csv> <questiedb> <db2_dir> > GuildProf/Data/Sources.lua`.
   - `<mangos.sqlite>`: the SQLite build of the vmangos world database
     (release `db_latest` of github.com/vmangos/core), the Classic world.
   - `<profession_tooltip>`: the folder of a published version of the addon
@@ -39,11 +39,23 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
     quests. Both files are parsed as text.
   - `<Faction.csv>`: the client's Faction table as CSV from wago.tools,
     for the faction names.
+  - `<questiedb>`: the folder of a published version of the addon
+    QuestieDB built for this client (the data was built from v1.1.14).
+    `QuestieDB_Forever.toc` holds its records as base64 CBOR metadata
+    lines, decoded by the script; `src/corrections/enum/zones.lua` names
+    its zones. Nothing of it is run.
+  - `<db2_dir>`: a folder with the client tables AreaTable,
+    UiMapAssignment, DungeonEncounter and Map as CSV from wago.tools
+    (`<Table>.csv` or `<Table>-<build>.csv`): zone names, and the
+    dungeon of a boss QuestieDB gives no place for.
 
-  The script prints on stderr how the two sources compare (vendors,
-  creatures and quests both know, and where they differ): read it before
-  keeping the output. Regenerate after `Recipes.lua` changes or when
-  Profession Tooltip ships newer data. The data of ForeverDB.net is under
+  The script prints on stderr how the sources compare (vendors,
+  creatures and quests several know, and where they differ): read it
+  before keeping the output. An entry must never lose a row between two
+  generations with the same first three inputs. Regenerate after
+  `Recipes.lua` changes or when Profession Tooltip or QuestieDB ships
+  newer data: the generated file's header names the versions it was
+  built from. The data of ForeverDB.net is under
   GPL-3.0 with a credit as attribution term: the header of the generated
   file, the README and the note under the sources in the window carry it.
 

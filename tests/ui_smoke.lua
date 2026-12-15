@@ -624,6 +624,33 @@ ok, err = pcall(function()
 	taught:Click("LeftButton")
 	C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick = realInfo, realMod, realHandle
 	check(linked ~= nil and linked:find("item:" .. taught.item, 1, true), "shift-click links the recipe item: " .. tostring(linked))
+	-- A click on the sources of a recipe dropped by many creatures lists
+	-- them all, a second click shortens the list again.
+	local long
+	for _, r in ipairs(list) do
+		local src = ns.RecipeSources[items[r.entry.id]]
+		if not long and src and src.d and #src.d > 3 then long = r end
+	end
+	check(long ~= nil, "an unknown recipe with more than three creatures")
+	long:Click("LeftButton")
+	local d, L = ns.UI.detail, ns.UI.L
+	local count = #ns.RecipeSources[items[long.entry.id]].d
+	local function shown(text) return d.where:GetText():find(text, 1, true) ~= nil end
+	check(d.whereClick:IsShown() and shown(L.SHOW_ALL) and shown(L.MORE_CREATURES:format(count - 3)) and not shown(L.DROPPED_BY_LIST),
+		"three creatures, a count and the hint: " .. d.where:GetText())
+	d.whereClick:Click("LeftButton")
+	local _, lines = d.where:GetText():gsub("\n  ", "")
+	check(shown(L.DROPPED_BY_LIST) and shown(L.SHOW_LESS) and not shown(L.SHOW_ALL) and lines == count,
+		"a click lists every creature (" .. lines .. " of " .. count .. "): " .. d.where:GetText())
+	d.whereClick:Click("LeftButton")
+	check(shown(L.SHOW_ALL) and not shown(L.DROPPED_BY_LIST), "a second click shortens the list")
+	d.whereClick:Click("LeftButton")
+	local other = list[1] ~= long and list[1] or list[2]
+	other:Click("LeftButton")
+	check(not shown(L.DROPPED_BY_LIST), "another recipe shows its own sources, short")
+	long:Click("LeftButton")
+	check(shown(L.DROPPED_BY_LIST), "the listed recipe is still listed in full when selected again")
+	d.whereClick:Click("LeftButton")
 	-- Where the item comes from: vendors of the player's side first, zones
 	-- named by the client from the world point, the origin of the data said.
 	local sources = ns.RecipeSources
@@ -699,7 +726,9 @@ check(ok, "unknown recipes: " .. tostring(err))
 -- Other items, secret GUIDs and units that are not creatures leave nothing.
 ok, err = pcall(function()
 	local items = ns.RecipeItems
-	check(items[12062] == 254681 and ns.RecipeSources[254681] == nil, "item 254681 teaches 12062 and has no source in the data")
+	-- The checks below need a recipe item the data says nothing about.
+	ns.RecipeSources[254681] = nil
+	check(items[12062] == 254681, "item 254681 teaches 12062")
 	check(ns.RecipeItemAlts[18160] == 7678, "item 18160 is another item for 7678's recipe")
 	local stock = { { 254681, -1 }, { 2589, -1 }, { 18160, 1 } }
 	GetMerchantNumItems = function() return #stock end
@@ -824,11 +853,27 @@ ok, err = pcall(function()
 	check(lightspark and hasana and lightspark < hasana, "vendors seen on this client first, the others marked: " .. dawn)
 	check(notes(13482) == ns.UI.L.WHERE_BOTH, "the credit of an entry from both sources: " .. notes(13482))
 	check(notes(5974) == ns.UI.L.WHERE_CLASSIC, "an entry of the Classic world alone: " .. notes(5974))
-	check(where(251340) == ns.UI.L.WORLD_DROP_ANY, "creatures that are not named: " .. where(251340))
+	ns.RecipeSources[-1] = { w = true, s = 2 }
+	check(where(-1) == ns.UI.L.WORLD_DROP_ANY, "creatures that are not named: " .. where(-1))
+	ns.RecipeSources[-1] = nil
+	-- A long list of creatures: three named and a count, every one on its
+	-- own line when listed in full.
+	local short, _, cut = ns.UI.SourceLines(251340)
+	local n = ns.RecipeSources[251340].n
+	check(n > 3 and #ns.RecipeSources[251340].d == n and cut and #short == 2
+		and short[1]:find("^Dropped by [^,]+, [^,]+, [^,]+$") and short[2] == ns.UI.L.MORE_CREATURES:format(n - 3),
+		"three creatures and a count: " .. table.concat(short, " / "))
+	local long, _, still = ns.UI.SourceLines(251340, true)
+	check(not still and #long == n + 1 and long[1] == ns.UI.L.DROPPED_BY_LIST and long[n + 1]:find("^  %S"),
+		"listed in full, one creature per line: " .. #long .. " lines")
+	-- An entry that comes from neither ForeverDB nor the Classic world: the
+	-- boss with its dungeon, and no line about the data.
+	has(273116, "Dropped by Nanaya (The Shaper's Terrace)", "a boss is placed in its dungeon")
+	check(ns.RecipeSources[273116].s == 4 and notes(273116) == "", "no credit and no caveat on such an entry: " .. notes(273116))
 	check(ns.UI.SourceTag(251340) == ns.UI.L.TAG_DROP and ns.UI.SourceTag(5974) == ns.UI.L.TAG_WORLD,
 		"their row says Drop, a world drop with levels says so: " .. ns.UI.SourceTag(251340) .. ", " .. ns.UI.SourceTag(5974))
 	check(where(241651) == ns.UI.L.TRAINERS .. " (Horde)", "profession trainers of one side: " .. where(241651))
-	check(where(221336) == ns.UI.L.TRAINERS, "profession trainers of both sides: " .. where(221336))
+	check(where(251332) == ns.UI.L.TRAINERS, "profession trainers of both sides: " .. where(251332))
 	-- A vendor seen in game keeps its mark apart from the data's fields.
 	ns.db.seen = { [17017] = { [12944] = { name = "Lokhtos Darkbargainer", map = 1453, limited = true, at = 1 } } }
 	local seenText, fromData = where(17017)

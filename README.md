@@ -63,7 +63,8 @@ their data.
   teaches it and where to find it: the vendors that sell it (zone,
   faction, limited stock, the reputation or seasonal event they ask
   for), who teaches the recipe, the creatures or chests that drop it,
-  the quests that reward it. This comes from
+  the quests that reward it. A long list of creatures shows three of
+  them: click the sources to list them all. This comes from
   [ForeverDB.net](https://foreverdb.net) and from Classic data, which can
   differ on your realm; a vendor you visited yourself is remembered and
   listed first, marked "seen in game".
@@ -139,7 +140,7 @@ Free Software Foundation. It comes without any warranty. See
 [LICENSE](LICENSE).
 
 The data on where recipe items are sold, dropped or taught
-(`GuildProf/Data/Sources.lua`) combines two sources:
+(`GuildProf/Data/Sources.lua`) combines three sources:
 
 - Data from [ForeverDB.net](https://foreverdb.net), published under the
   GNU General Public License version 3 with this credit as an attribution
@@ -149,5 +150,7 @@ The data on where recipe items are sold, dropped or taught
   [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPL-3.0).
 - The [vmangos](https://github.com/vmangos/core) world database (GNU
   General Public License), for the Classic world.
+- [QuestieDB](https://github.com/Questie/QuestieDB) (GNU General Public
+  License version 3), for what the first two lack.
 
 Versions up to 1.2.3 were released under the MIT license.
