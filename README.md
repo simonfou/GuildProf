@@ -67,7 +67,9 @@ their data.
   them: click the sources to list them all. This comes from
   [ForeverDB.net](https://foreverdb.net) and from Classic data, which can
   differ on your realm; a vendor you visited yourself is remembered and
-  listed first, marked "seen in game".
+  listed first, marked "seen in game". The vendors you visited are
+  shared with the guild like the recipes: those a guildmate visited are
+  listed next, marked "seen by a guildmate".
 - **Wishlist**: click the star of a recipe nobody knows to wish it. The
   **Wishlist** entry at the top of the left column lists what every
   member wishes, by profession, with who wishes it. The tooltip of an
@@ -106,7 +108,8 @@ their data.
 - Two members who both missed a change while offline get it at the next
   login or `/gp sync` of either one.
 - Wishlists are shared between members on version 1.3.0 or later; an
-  older copy ignores them.
+  older copy ignores them. The same holds for the vendors seen in game:
+  a copy from before that sharing ignores them.
 - The auction house search takes items only: shift-clicking a recipe
   that creates no item (an enchantment, for example) does nothing there.
 
@@ -117,8 +120,8 @@ recipe) with a revision number; the newest revision wins. A login sends
 the addon version and a single digest of everything the player knows;
 when the digest matches, nothing else is sent. When it differs, one guild
 member answers and the two compare per-bucket digests by whisper, then
-exchange only the records that differ. Wishlists are a second, much
-smaller table shared the same way. Details and measured message counts:
+exchange only the records that differ. Wishlists and the vendors seen
+in game are two more, much smaller tables shared the same way. Details and measured message counts:
 [docs/design.md](docs/design.md).
 
 Everything stays within the guild: messages go on the guild channel, and

@@ -67,6 +67,7 @@ local L = {
 	LIMITED = "limited stock",
 	CLASSIC = "Classic data",
 	SEEN = "seen in game",
+	SEEN_GUILD = "seen by a guildmate",
 	TAG_VENDOR = "Vendor",
 	TAG_DROP = "Drop",
 	TAG_WORLD = "World drop",
@@ -257,15 +258,26 @@ end
 local SHOWN_VENDORS, SHOWN_CREATURES = 4, 3
 local listedItem -- the recipe item whose sources are listed in full
 
--- Vendors seen in game by this account, as rows shaped like the data's
--- { npcID, name, place, side, limitedStock }, marked with `seen`.
+-- Vendors seen in game, as rows shaped like the data's
+-- { npcID, name, place, side, limitedStock }, marked with `seen`: those of
+-- this account first, then those only guildmates saw, marked `guild` too.
 local function seenVendors(item)
-	local rows = {}
+	local rows, own = {}, {}
 	local seen = ns.db and ns.db.seen and ns.db.seen[item]
 	for npc, s in pairs(seen or {}) do
+		own[npc] = true
 		rows[#rows + 1] = { npc, s.name or ("#" .. npc), s.map or false, false, s.limited or false, seen = true }
 	end
-	table.sort(rows, function(a, b) return a[2] < b[2] end)
+	for npc, s in pairs(ns.Seen and ns.Seen.Known(item) or {}) do
+		if not own[npc] then
+			rows[#rows + 1] = { npc, s.name or ("#" .. npc), s.map or false, false, s.limited or false,
+				seen = true, guild = true }
+		end
+	end
+	table.sort(rows, function(a, b)
+		if (a.guild or false) ~= (b.guild or false) then return not a.guild end
+		return a[2] < b[2]
+	end)
 	return rows
 end
 
@@ -343,7 +355,7 @@ local function sourceLines(item, all)
 				notes[#notes + 1] = L.CLASSIC
 			end
 			if v.seen then
-				notes[#notes + 1] = "|cff40c040" .. L.SEEN .. "|r"
+				notes[#notes + 1] = "|cff40c040" .. (v.guild and L.SEEN_GUILD or L.SEEN) .. "|r"
 			end
 			if not v.seen or v[6] or v[7] then
 				fromData = true
@@ -439,6 +451,10 @@ UI.SourceNotes = sourceNotes
 -- One word for a list row: the easiest way to get the item.
 local function sourceTag(item)
 	if ns.db and ns.db.seen and ns.db.seen[item] and next(ns.db.seen[item]) then
+		return L.TAG_VENDOR
+	end
+	local known = ns.Seen and ns.Seen.Known(item)
+	if known and next(known) then
 		return L.TAG_VENDOR
 	end
 	local src = ns.RecipeSources and ns.RecipeSources[item]

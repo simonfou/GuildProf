@@ -40,7 +40,8 @@ Three columns:
    tooltip), **Where to find it** (vendors with zone, faction, limited
    stock, the reputation or event they ask for; who teaches the recipe;
    creatures, world-drop level range, pickpocketing, quests, chests,
-   fishing; a vendor read in game comes first, marked "seen in game")
+   fishing; a vendor read in game comes first, marked "seen in game",
+   then those guildmates read, marked "seen by a guildmate")
    and **Wanted by**, the members who wish it.
 
 **Guild frame tab.** Forever's guild frame is Retail's `CommunitiesFrame`
@@ -174,11 +175,33 @@ teaching it goes to a member who wants it when it drops or is on sale.
   the sources lists them all, one per line, and every vendor, and a
   second click shortens the lists.
 
+  A vendor QuestieDB places on the public test realm (its name or
+  title says PTR), or one the Classic world marks `[UNUSED]`, sells
+  nothing in game: its rows are left out of every source. A creature
+  another source names without a place takes the one QuestieDB or the
+  dungeon list gives.
+
+  The vendors players saw in game (`tools/sightings.py`, below) come
+  last: a vendor the sources lack is added with its UI map, a row marked
+  as not seen on this client loses the mark, and where a sighting
+  contradicts the sources (a name, limited stock) the sources stay and
+  the difference is printed for a reader to judge.
+
   1,702 of the 1,805 recipe items have an entry (747 from the Classic
   world, 690 from ForeverDB alone, 265 from QuestieDB alone).
-- **Vendors seen** (per account, not shared): each merchant window is
-  read, and a recipe item on sale is kept with its vendor, map and
-  limited-stock flag in `GuildProfDB.seen`.
+- **Vendors seen**: each merchant window is read, and a recipe item on
+  sale is kept with its vendor, map and limited-stock flag in
+  `GuildProfDB.seen` (per account). The character shares that list with
+  the guild as its record in a third synced table (see Sync), and what
+  the members shared is folded into `GuildProfDB.guilds[guildKey].known`
+  (`known[item][npc] = { name, map, limited }`), which the window reads.
+  The folded set stays when a member leaves the guild: a vendor's sale
+  is a fact about the game, not about the member.
+  `tools/sightings.py` lists both tables of a SavedVariables file as
+  `item, npc, map, limited, name` lines without any character or guild
+  name; the file is parsed as text. That list is the last input of
+  `tools/gen_sources.py`, so what the guild saw reaches the shipped data
+  at the next release.
 - SavedVariables: `GuildProfDB` (account-wide, partitioned per guild so alts
   in different guilds never mix data), `GuildProfCharDB.me` (the server's
   form of this character's name).
@@ -228,8 +251,8 @@ increasing). Higher rev wins, so merging is order-independent.
   heard first), so every copy knows the newest version in the guild at
   login. An `H` without a `V` just before it comes from a copy older
   than these announcements. Versions are kept per guild in the
-  SavedVariables: the window counts the members on an older copy, member
-  tooltips and `/gp status` name them. The addon tells nobody to update
+  SavedVariables: member tooltips and `/gp status` name the members on an
+  older copy. The addon tells nobody to update
   and shows no download link: the CurseForge app keeps installs current.
   Copies up to 1.3.0 say in chat and at the top of their window that a
   newer version is out. Copies without `V` drop it like any unknown
@@ -242,7 +265,8 @@ increasing). Higher rev wins, so merging is order-independent.
 - **Login**: after 3-6 s the player broadcasts `V` with its addon version,
   then `H` with one digest of its whole table (hash over `owner=rev`).
   Peers with the same digest stay silent. The wishlists follow with their
-  own digest (`h`): **an in-sync login costs three messages**.
+  own digest (`h`), then the vendors seen with theirs (`s`): **an in-sync
+  login costs four messages**.
 - A peer whose digest differs waits a random 0.2-1.5 s, then answers `A`
   on GUILD unless another peer already did (suppression: normally one
   answer). Only a peer whose own table is current answers: after its own
@@ -304,13 +328,37 @@ never wished anything holds no record. A copy from before the wishlists
 drops these messages whole; the profession records and their digest are
 unchanged, so both versions stay in sync on them.
 
+**Vendors seen** are a third table, with the letters `s`, `t`, `u`,
+`w`, `x`, `y` in the roles of `H`, `A`, `B`, `M`, `N`, `R`: one record
+per character, its data the vendors that character's account read
+(`GuildProfDB.guilds[guildKey].seen`), joined by `;`, each
+`<npc>,<map>,<items>,<limited items>,<name>` with the numbers in base 36
+and the item lists packed like recipe IDs. A record is refused whole
+when a part does not parse, and it holds at most 300 vendors, 200 items
+per vendor, 60 bytes per name and 8,192 bytes in all; a name loses its
+`|`, `;` and control characters. Only items that teach a recipe of the
+generated data are folded into `known`. The record is published two
+seconds after the guild is known and after each merchant window that
+showed a recipe item; an unchanged list keeps its revision and sends
+nothing. A copy from before
+this table drops these messages whole, like the wishlists' for a copy
+from before those.
+
+A message a player hears from its own name is its echo; the name it
+arrives under teaches the addon the server's spelling of the name. A
+sender counts as the player only when the player's name is followed by
+nothing, a space or a `-` in it (`Name`, `Name Surname`, `Name-Realm`),
+and, once one echo was taken, only under that same name: two players
+whose names start alike can send the same text in the same second.
+
 Measured headless (`tests/run.lua`, 20 players, about 500 bytes per record):
 
 | Case | GUILD | WHISPER | Bytes |
 | --- | --- | --- | --- |
-| Login, already in sync | 3 | 0 | ~45 |
-| 3 logins after 6 records changed | 22 | 47 | 9.2 KB |
-| New member, empty table | 4 | 51 | 9.9 KB |
+| Login, already in sync | 4 | 0 | 52 |
+| 3 logins after 6 records changed | 25 | 47 | 9.2 KB |
+| New member, empty table | 5 | 51 | 9.9 KB |
+| A record of 12 vendors and 168 sales, 837 bytes | 4 | 0 | 0.9 KB |
 
 Known limits, accepted for now:
 
@@ -351,3 +399,5 @@ First `/console scriptErrors 1`, then a full game restart for a first install; `
 | GP21 | Select a recipe nobody knows whose item is sold for Merchant's Favor | a vendor line with its zone named by the client and the price, then "Data from ForeverDB.net" | confirmed, with a vendor seen in game first and the other side's vendor greyed |
 | GP22 | Select the unknown Enchanting recipe Arcane Forge | "Dropped by Nanaya (The Shaper's Terrace)", no line about the data under it | not run |
 | GP23 | Select an unknown recipe whose sources end with "+N more creatures", click the sources, click again | every creature on its own line with its zone and "Click to shorten the list"; the short list comes back | not run |
+| GP24 | Two members on a version that shares vendors; one opens a merchant that sells a recipe nobody knows, the other selects that recipe | the vendor under "Where to find it", marked "seen by a guildmate"; `/gp status` counts the sales known in the guild | not run |
+| GP25 | Select the unknown Herbalism recipe Greenhouse | "Dropped by Shadetooth (Excavation Site: Wetlands)" and no vendor line | not run |

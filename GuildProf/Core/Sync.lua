@@ -12,18 +12,19 @@ local _, ns = ...
 --   R<owner>\t<rev>\t<data>        GUILD    a character's own record, when it changes
 --                                  WHISPER  any record, during a sync
 --
--- Two tables are synced this way, each with its own letters: the
+-- Three tables are synced this way, each with its own letters: the
 -- profession records with the capitals above, the wishlists with the same
--- letters in lower case (h, a, b, m, n, r).
+-- letters in lower case (h, a, b, m, n, r), the vendors seen in game with
+-- s, t, u, w, x, y in that order.
 --
 -- Whispers are accepted only from players heard on the guild channel this
 -- session: the server delivers that channel to guild members only, and
 -- every sync starts there (the newcomer's H, the peer's A).
 --
--- In sync (the common case) a login costs three GUILD messages (V, H and
--- h). A copy that does not know a message type drops it.
+-- In sync (the common case) a login costs four GUILD messages (V, H, h
+-- and s). A copy that does not know a message type drops it.
 
-local Codec, Store, Comm, Wish = ns.Codec, ns.Store, ns.Comm, ns.Wish
+local Codec, Store, Comm, Wish, Seen = ns.Codec, ns.Store, ns.Comm, ns.Wish, ns.Seen
 local Sync = {}
 ns.Sync = Sync
 
@@ -306,7 +307,7 @@ local function newTable(store, L, opts)
 	return T
 end
 
-local records, wishes
+local records, wishes, seen
 
 function Sync.Hello()
 	if not Store.IsBound() or ns.solo then
@@ -319,6 +320,7 @@ function Sync.Hello()
 	end
 	records.Hello()
 	wishes.Hello()
+	seen.Hello()
 end
 
 records = newTable(Store, { H = "H", A = "A", B = "B", M = "M", N = "N", R = "R" }, {
@@ -339,6 +341,15 @@ wishes = newTable(Wish, { H = "h", A = "a", B = "b", M = "m", N = "n", R = "r" }
 	changed = function(owner)
 		if ns.OnWishChanged then
 			ns.OnWishChanged(owner)
+		end
+	end,
+})
+
+seen = newTable(Seen, { H = "s", A = "t", B = "u", M = "w", N = "x", R = "y" }, {
+	changed = function(owner)
+		Seen.Fold(owner)
+		if ns.OnSeenChanged then
+			ns.OnSeenChanged(owner)
 		end
 	end,
 })
@@ -366,9 +377,19 @@ function Sync.SetWish(ids)
 	wishes.SetOwn(data)
 end
 
+-- The vendors the player's account saw, as Seen.Encode writes them,
+-- broadcast when they changed. An account that saw none holds no record.
+function Sync.SetSeen(data)
+	if data == "" and not (ns.me and Seen.Get(ns.me)) then
+		return
+	end
+	seen.SetOwn(data)
+end
+
 function Sync.PublishOwn()
 	records.PublishOwn()
 	wishes.PublishOwn()
+	seen.PublishOwn()
 end
 
 -- The key other players see for the player is the `sender` the server puts
@@ -381,11 +402,20 @@ function Sync.OnOwnEcho(sender)
 	if not base or type(sender) ~= "string" or sender:sub(1, #base) ~= base then
 		return false
 	end
+	-- Two members can send the same text at the same moment, and one's name
+	-- can start with the other's: the name must end where the player's
+	-- does, and a form confirmed this session is not replaced.
+	local after = sender:sub(#base + 1, #base + 1)
+	if (after ~= "" and after ~= " " and after ~= "-") or (Sync.confirmed and sender ~= ns.me) then
+		return false
+	end
+	Sync.confirmed = true
 	if sender ~= ns.me then
-		local renamed = ns.me and (Store.Get(ns.me) or Wish.Get(ns.me))
+		local renamed = ns.me and (Store.Get(ns.me) or Wish.Get(ns.me) or Seen.Get(ns.me))
 		if ns.me then
 			Store.Rename(ns.me, sender)
 			Wish.Rename(ns.me, sender)
+			Seen.Rename(ns.me, sender)
 		end
 		ns.me = sender
 		if ns.OnOwnName then

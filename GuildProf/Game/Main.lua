@@ -85,6 +85,11 @@ function ns.OnWishChanged(owner)
 	ns.UI.RefreshSoon()
 end
 
+function ns.OnSeenChanged(owner)
+	ns.Debug("vendors seen", owner)
+	ns.UI.RefreshSoon()
+end
+
 ---------------------------------------------------------------- roster
 
 function ns.RequestRoster()
@@ -159,6 +164,7 @@ local function bindGuild()
 	Store.Bind(ns.db, key)
 	Version.Bind(ns.db, key)
 	ns.Wish.Bind(ns.db, key)
+	ns.Seen.Bind(ns.db, key)
 	if own then
 		Store.Put(ns.me, own.rev, own.data)
 	end
@@ -173,6 +179,8 @@ local function bindGuild()
 	end
 	ns.Debug("guild", key == "" and "(none)" or key, #Store.Owners(), "records")
 	C_Timer.After(2, ns.Scan.Basic)
+	-- The vendors this account saw before it shared them, or in another guild.
+	C_Timer.After(2, ns.Merchant.Share)
 	-- The spellbook can still be loading at the first scans, on a first
 	-- login above all: scan again a few times; nothing is sent unless the
 	-- record changed.
@@ -305,6 +313,7 @@ SlashCmdList.GUILDPROF = function(msg)
 			ns.Print("|cffff4040error:|r", ns.db.diag.error)
 		end
 		ns.Print("records:", #Store.Owners(), "| digest:", Store.IsBound() and Store.Digest() or "-")
+		ns.Print("vendors seen:", ns.Seen.Count(), "sales known in the guild, from", #ns.Seen.Owners(), "members")
 		ns.Print("roster:", tostring(ns.db.diag and ns.db.diag.roster), "| prune:", tostring(lastPrune))
 		local older = {}
 		for _, owner in ipairs(Store.Owners()) do

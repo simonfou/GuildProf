@@ -7,7 +7,7 @@
 --   git archive v1.2.3 GuildProf/Core | tar -x -C <tmp>   (then <tmp>/GuildProf/Core)
 
 local ROOT = "GuildProf/Core/"
-local MODULES = { "Codec", "Store", "Wish", "Roster", "Version", "Comm", "Sync", "Index" }
+local MODULES = { "Codec", "Store", "Wish", "Seen", "Roster", "Version", "Comm", "Sync", "Index" }
 
 -- Generated recipe data, loaded once and shared by every simulated player.
 local dataNs = {}
@@ -125,6 +125,7 @@ local function newNode(name, root, modules)
 	ns.Debug = function() end
 	ns.OnRecordChanged = function() end
 	ns.Recipes = dataNs.Recipes
+	ns.RecipeItems = dataNs.RecipeItems
 	for _, m in ipairs(modules or MODULES) do
 		local chunk = assert(loadfile((root or ROOT) .. m .. ".lua"))
 		setfenv(chunk, env)
@@ -145,7 +146,11 @@ local function login(node)
 	if node.ns.Wish then
 		node.ns.Wish.Bind(node.db, node.guild)
 	end
+	if node.ns.Seen then
+		node.ns.Seen.Bind(node.db, node.guild)
+	end
 	node.ns.Sync.heard = {} -- a new session
+	node.ns.Sync.confirmed = nil
 	after(1, function() node.ns.Sync.Hello() end)
 end
 
@@ -245,15 +250,16 @@ check(converged == 20, "staggered logins: all 20 hold the same table (" .. conve
 check(#nodes[names[1]].ns.Store.Owners() == 20, "staggered logins: 20 records")
 print(("staggered logins: GUILD %d, WHISPER %d, %d bytes"):format(traffic.GUILD, traffic.WHISPER, traffic.bytes))
 
--- 2. Everyone in sync: a login costs three GUILD messages (V, H and h) and nothing else.
+-- 2. Everyone in sync: a login costs four GUILD messages (V, H, h and s) and nothing else.
 reset()
 local n5 = nodes[names[5]]
 logout(n5)
 runUntil(clock + 10)
 login(n5)
 runUntil(clock + 60)
-check(traffic.GUILD == 3 and traffic.WHISPER == 0,
-	("in-sync login costs 3 messages (GUILD %d, WHISPER %d)"):format(traffic.GUILD, traffic.WHISPER))
+check(traffic.GUILD == 4 and traffic.WHISPER == 0,
+	("in-sync login costs 4 messages (GUILD %d, WHISPER %d)"):format(traffic.GUILD, traffic.WHISPER))
+print(("in-sync login: GUILD %d, WHISPER %d, %d bytes"):format(traffic.GUILD, traffic.WHISPER, traffic.bytes))
 
 -- 3. Offline changes: three players log out, others change while they are
 -- away, then they come back and catch up through one peer each.
@@ -310,6 +316,19 @@ for _, n in pairs(nodes) do
 	if n.ns.Store.Get("Renamed-SomeRealm") then wrong = wrong + 1 end
 end
 check(holders == 22 and wrong == 0, ("renamed record held by %d/22 online, %d under the guessed name"):format(holders, wrong))
+
+-- Another member's message can equal one the player just sent: it is not
+-- the player's echo when the name only starts like the player's, nor once
+-- the player's own form was confirmed this session.
+do
+	local p1 = nodes["Player1 Surname"]
+	local me, had = p1.ns.me, p1.ns.Store.Get("Player11 Surname")
+	check(me == "Player1 Surname" and p1.ns.Sync.confirmed and had ~= nil, "Player1 is confirmed under its name and holds Player11's record")
+	check(p1.ns.Sync.OnOwnEcho("Player11 Surname") == false and p1.ns.Sync.OnOwnEcho("Player1 Namesake") == false
+		and p1.ns.me == me and p1.ns.Store.Get("Player11 Surname") == had and p1.ns.Store.Get(me) ~= nil,
+		"a longer name and a namesake are not the player: nothing renamed")
+	check(p1.ns.Sync.OnOwnEcho(me) == true, "the player's own form still is")
+end
 
 -- 6. Two players with stale tables log in together while nobody else is
 -- online: neither answers before its own sync, then they retry and meet.
@@ -667,7 +686,7 @@ do
 	check(not notified["Outsider Stranger"], "another guild is not told")
 	check(obs.ns.Version.Of(newer.name) == "1.1.0", "the newer copy's version is known")
 	check(obs.ns.Version.Outdated(obs.name) == "1.0.0", "the player's own copy counts as older")
-	check(traffic.GUILD == 3, "a newer copy's login costs no extra message (GUILD " .. traffic.GUILD .. ")")
+	check(traffic.GUILD == 4, "a newer copy's login costs no extra message (GUILD " .. traffic.GUILD .. ")")
 
 	login(newer2)
 	runUntil(clock + 30)
@@ -827,13 +846,181 @@ do
 	check(wishes(late) == before and late.ns.Wish.Get(early.name).data == "", "forged and malformed wishlists change nothing")
 end
 
--- 12. A guild where some players run an earlier release: its copies drop
+-- 12. Vendors seen in game: the record's form, the guild's set, its sync.
+local recipeItems = {}
+for _, item in pairs(dataNs.RecipeItems) do recipeItems[#recipeItems + 1] = item end
+table.sort(recipeItems)
+do
+	local S = probe.ns.Seen
+	local a, b, c = recipeItems[1], recipeItems[2], recipeItems[3]
+	local seen = {
+		[a] = { [340] = { name = 'Kendor "The Cook", Kabonka', map = 1453, at = 5 },
+			[66] = { name = "Tharynn|cffff0000 Bouden;\tx", map = 1429, limited = true, at = 1 } },
+		[b] = { [340] = { name = "Old Name", map = 1, at = 2 }, [66] = { name = "Tharynn Bouden", at = 9 } },
+		[7] = "junk", junk = { [1] = {} },
+	}
+	local data = S.Encode(seen)
+	check(data == S.Encode(seen) and not data:find("[|%c]"), "Encode is stable and carries no forbidden byte: " .. data)
+	local v = S.Decode(data)
+	check(v and #v == 2 and v[1].npc == 66 and v[2].npc == 340, "vendors sorted by NPC")
+	check(v[2].name == 'Kendor "The Cook", Kabonka' and v[2].map == 1453 and #v[2].items == 2 and not next(v[2].limited),
+		"a name with quotes and a comma, the map of the latest visit: " .. tostring(v[2].name))
+	check(v[1].name == "Tharynn Bouden" and v[1].map == nil and v[1].limited[a] and not v[1].limited[b],
+		"the latest name, no map, limited stock per item: " .. tostring(v[1].name))
+	local long = S.Decode(S.Encode({ [a] = { [5] = { name = ("é"):rep(40) } } }))
+	check(long and long[1].name == ("é"):rep(30), "a long name is cut at a character: " .. #long[1].name .. " bytes")
+	check(S.Encode({}) == "" and S.Encode(nil) == "" and #S.Decode("") == 0, "nothing seen: an empty record")
+	local items = C.EncodeIDs({ a, b })
+	check(S.Decode("1o,0," .. items .. ",,Name") ~= nil, "a well-formed vendor")
+	for what, bad in pairs({
+		["a colour code in the name"] = "1o,0," .. items .. ",,Na|cffff0000me",
+		["a tab in the name"] = "1o,0," .. items .. ",,Na\tme",
+		["no item"] = "1o,0,,,Name",
+		["NPC 0"] = "0,0," .. items .. ",,Name",
+		["a missing field"] = "1o,0," .. items .. ",Name",
+		["foreign bytes in the items"] = "1o,0,!,,Name",
+		["more limited items than items"] = "1o,0," .. C.EncodeIDs({ a }) .. "," .. items .. ",Name",
+		["a name over the maximum"] = "1o,0," .. items .. "," .. ("n"):rep(61),
+	}) do
+		check(S.Decode(bad) == nil, "refused: " .. what)
+	end
+	local many, ids = {}, {}
+	for i = 1, 301 do many[i] = C.ToB36(i) .. ",0," .. C.EncodeIDs({ a }) .. ",," end
+	check(S.Decode(table.concat(many, ";")) == nil and S.Decode(table.concat(many, ";", 1, 300)) ~= nil, "300 vendors at most")
+	for i = 1, 201 do ids[i] = i end
+	check(S.Decode("1,0," .. C.EncodeIDs(ids) .. ",,") == nil, "200 items of one vendor at most")
+	check(S.Decode(("1,0," .. C.EncodeIDs({ a }) .. ",,;"):rep(600)) == nil, "a record over the size limit is refused")
+
+	local db = { guilds = { G = { seen = {
+		Good = { rev = 5, data = data },
+		Bad = { rev = 1, data = "1o,0,,,Name" },
+	}, known = { [a] = { [9] = { name = "Kept", map = 3 }, [8] = { name = 4 } }, junk = 1 } } } }
+	S.Bind(db, "G")
+	check(table.concat(S.Owners(), ",") == "Good", "Bind keeps only well-formed records")
+	local k = S.Known(a)
+	check(k and k[340] and k[340].name == 'Kendor "The Cook", Kabonka' and k[66].limited == true and k[9].name == "Kept"
+		and k[8] == nil and db.guilds.G.known.junk == nil, "the guild's set: the records folded in, earlier entries kept, junk dropped")
+	check(S.Known(b)[66].limited == nil and S.Known(7) == nil, "limited stock per item; an item that is no recipe item stays out")
+	check(S.Put("Ann", 2, "2,5k," .. C.EncodeIDs({ c, 7 }) .. ",,Ann's Vendor") and S.Known(c) == nil, "a stored record is folded by its caller")
+	S.Fold("Ann")
+	check(S.Known(c)[2].name == "Ann's Vendor" and S.Known(c)[2].map == 200 and S.Known(7) == nil and S.Count() == 6,
+		"folded: the recipe item with its vendor and map, not the other item (" .. S.Count() .. " sales)")
+	S.Remove("Ann")
+	check(S.Known(c)[2] ~= nil and S.Get("Ann") == nil, "a removed record leaves its sightings in the guild's set")
+	S.Unbind()
+	check(S.Known(a) == nil and S.Count() == 0, "unbound: no set")
+end
+
+do
+	local function members()
+		local list = {}
+		for _, name in ipairs(names) do list[#list + 1] = nodes[name] end
+		return list
+	end
+	local function tables(node)
+		local s = {}
+		for _, owner in ipairs(node.ns.Seen.Owners()) do
+			s[#s + 1] = owner .. "=" .. node.ns.Seen.Get(owner).rev
+		end
+		return table.concat(s, " ")
+	end
+	for _, n in ipairs(members()) do
+		if not n.online then login(n) end
+	end
+	runUntil(clock + 120)
+	local late, early, other = nodes[names[3]], nodes[names[5]], nodes[names[8]]
+	local S = early.ns.Seen
+
+	-- An account that saw nothing holds no record and sends none.
+	reset()
+	early.ns.Sync.SetSeen(S.Encode({}))
+	runUntil(clock + 10)
+	check(S.Get(early.name) == nil and traffic.GUILD == 0, "nothing seen: no record, nothing sent")
+
+	-- Twelve vendors selling 168 recipe items between them: the whole
+	-- record goes out again at each change.
+	local seen, at = {}, 0
+	for v = 1, 12 do
+		for i = 1, 14 do
+			at = at + 1
+			local item = recipeItems[at * 7]
+			seen[item] = seen[item] or {}
+			seen[item][200000 + v * 37] = { name = "Vendor Number " .. v .. " of the Guild", map = 1400 + v, limited = i % 5 == 0 or nil, at = at }
+		end
+	end
+	local data = S.Encode(seen)
+	early.ns.Sync.SetSeen(data)
+	early.ns.Sync.SetSeen(data)
+	runUntil(clock + 20)
+	local holding, folded = 0, 0
+	for _, n in ipairs(members()) do
+		local r = n.ns.Seen.Get(early.name)
+		if r and r.data == data then holding = holding + 1 end
+		if n.ns.Seen.Count() == 168 then folded = folded + 1 end
+	end
+	check(holding == 20 and folded == 20 and traffic.WHISPER == 0 and traffic.GUILD <= 4,
+		("12 vendors, 168 sales: %d/20 hold the record, %d/20 know every sale (%d bytes, GUILD %d, WHISPER %d)")
+			:format(holding, folded, #data, traffic.GUILD, traffic.WHISPER))
+	print(("vendors seen: a record of 12 vendors and 168 sales is %d bytes, %d guild messages"):format(#data, traffic.GUILD))
+	check(nodes["Outsider Stranger"].ns.Seen.Get(early.name) == nil and nodes["Outsider Stranger"].ns.Seen.Count() == 0,
+		"another guild does not receive it")
+	local item = recipeItems[7]
+	local k = late.ns.Seen.Known(item)
+	check(k and k[200037] and k[200037].name == "Vendor Number 1 of the Guild" and k[200037].map == 1401,
+		"a guildmate knows the vendor, its name and its map")
+
+	-- A late login gets the records of members who are offline now.
+	logout(late)
+	runUntil(clock + 5)
+	other.ns.Sync.SetSeen(S.Encode({ [recipeItems[2]] = { [77] = { name = "Somebody", map = 1411 } } }))
+	runUntil(clock + 10)
+	logout(other)
+	runUntil(clock + 5)
+	reset()
+	login(late)
+	runUntil(clock + 60)
+	check(tables(late) == tables(nodes[names[20]]) and #late.ns.Seen.Owners() == 2 and late.ns.Seen.Known(recipeItems[2])[77],
+		"a late login holds every record, an offline member's included: " .. tables(late))
+	local sent = traffic.sent
+	check(sent.sGUILD == 1 and (sent.tGUILD or 0) >= 1 and sent.yWHISPER == 1 and not sent.AGUILD and not sent.aGUILD,
+		("out of sync on the vendors only: one s, an answer, one record whispered (s %s, t %s, y %s)")
+			:format(tostring(sent.sGUILD), tostring(sent.tGUILD), tostring(sent.yWHISPER)))
+	login(other)
+	runUntil(clock + 60)
+
+	-- Forged and malformed records change nothing.
+	local before = tables(late)
+	early.ns.Comm.Send("GUILD", "y" .. other.name .. "\t" .. C.ToB36(1900000000) .. "\t")
+	nodes["Outsider Stranger"].ns.Comm.Send("WHISPER", "y" .. other.name .. "\t" .. C.ToB36(1900000000) .. "\t", late.name)
+	early.ns.Comm.Send("GUILD", "y" .. early.name .. "\t" .. C.ToB36(1900000000) .. "\t1o,0,,,Name")
+	runUntil(clock + 10)
+	check(tables(late) == before and late.ns.Seen.Get(early.name).data == data, "forged and malformed vendor records change nothing")
+
+	-- A member leaves: its record goes with the roster, what it saw stays.
+	local all = {}
+	for name in pairs(nodes) do all[#all + 1] = name end
+	local entries = {}
+	for _, name in ipairs(all) do
+		if name ~= early.name and nodes[name].guild == late.guild then
+			entries[#entries + 1] = { name = name, online = nodes[name].online }
+		end
+	end
+	logout(early)
+	runUntil(clock + 5)
+	late.ns.Sync.heard = {}
+	late.ns.Roster.Set(entries, #entries)
+	late.ns.Roster.Prune()
+	check(late.ns.Seen.Get(early.name) == nil and late.ns.Seen.Count() == 169 and late.ns.Seen.Known(item)[200037] ~= nil,
+		"a departed member's record is removed, its sightings stay known (" .. late.ns.Seen.Count() .. " sales)")
+end
+
+-- 13. A guild where some players run an earlier release: its copies drop
 -- the wishlist messages whole, the profession records sync as before in
 -- both directions, and the wishlists sync among the current copies.
 local oldCore = os.getenv("OLD_CORE")
 if not oldCore then
 	print("mixed versions: skipped (OLD_CORE not set)")
-else
+elseif not io.open((oldCore:gsub("/*$", "/")) .. "Wish.lua") then
 	local root = oldCore:gsub("/*$", "/")
 	local OLD_MODULES = { "Codec", "Store", "Roster", "Version", "Comm", "Sync", "Index" }
 	local old, new, all = {}, {}, {}
@@ -927,6 +1114,96 @@ else
 	check(snapshot(new[4]) == snapshot(old[2]) and not traffic.sent.aGUILD,
 		"a current copy among earlier ones syncs its records and waits for no wishlist answer")
 	print(("mixed versions (3 earlier, 4 current): %d checks so far"):format(checks))
+else
+	-- 14. Some players run a release with wishlists but without the vendors
+	-- seen: its copies drop those messages whole, records and wishlists
+	-- sync across both, the vendors among the current copies.
+	local root = oldCore:gsub("/*$", "/")
+	local OLD_MODULES = { "Codec", "Store", "Wish", "Roster", "Version", "Comm", "Sync", "Index" }
+	local old, new, all = {}, {}, {}
+	for i = 1, 3 do
+		old[i] = newNode("Old" .. i .. " Copy", root, OLD_MODULES)
+		check(old[i].ns.Wish ~= nil and old[i].ns.Seen == nil, "the earlier release has wishlists and no vendors seen")
+	end
+	for i = 1, 4 do new[i] = newNode("New" .. i .. " Copy") end
+	for _, n in ipairs(old) do all[#all + 1] = n end
+	for _, n in ipairs(new) do all[#all + 1] = n end
+	for i, n in ipairs(all) do
+		n.guild = "MixedGuild"
+		after(i * 20, function()
+			login(n)
+			after(3, function() n.ns.Sync.SetOwn(randomProfs()) end)
+		end)
+	end
+	runUntil(clock + #all * 20 + 120)
+	local function same(list, view)
+		local ref, n = view(list[1]), 0
+		for _, node in ipairs(list) do
+			if view(node) == ref then n = n + 1 end
+		end
+		return n
+	end
+	local function of(field)
+		return function(node)
+			local s = {}
+			for _, owner in ipairs(node.ns[field].Owners()) do
+				s[#s + 1] = owner .. "=" .. node.ns[field].Get(owner).rev
+			end
+			return table.concat(s, " ")
+		end
+	end
+	local wishes, vendors = of("Wish"), of("Seen")
+	check(same(all, snapshot) == 7 and #all[1].ns.Store.Owners() == 7,
+		("mixed versions: all 7 hold the 7 records (%d/7)"):format(same(all, snapshot)))
+	local S = new[1].ns.Seen
+	local function sale(i, npc)
+		return S.Encode({ [recipeItems[i]] = { [npc] = { name = "Vendor " .. npc, map = 1411 } } })
+	end
+	new[1].ns.Sync.SetSeen(sale(1, 11))
+	new[2].ns.Sync.SetSeen(sale(2, 22))
+	old[1].ns.Sync.SetWish({ 2330 })
+	new[3].ns.Sync.SetWish({ 2963 })
+	runUntil(clock + 30)
+	check(same(new, vendors) == 4 and #new[4].ns.Seen.Owners() == 2 and new[4].ns.Seen.Count() == 2,
+		"mixed versions: the current copies share the vendors seen")
+	check(same(all, wishes) == 7 and #old[2].ns.Wish.Owners() == 2, "mixed versions: wishlists cross both versions")
+	check(same(all, snapshot) == 7 and #old[1].ns.Store.Owners() == 7, "mixed versions: the vendors leave the records alone")
+
+	-- Changes while one of each is away, then both return.
+	logout(old[3])
+	logout(new[4])
+	runUntil(clock + 5)
+	old[1].ns.Sync.SetOwn(randomProfs())
+	new[3].ns.Sync.SetSeen(sale(3, 33))
+	runUntil(clock + 30)
+	logout(new[3])
+	runUntil(clock + 5)
+	reset()
+	login(old[3])
+	runUntil(clock + 60)
+	check(same({ old[3], old[2], new[2] }, snapshot) == 3, "an earlier copy catches up on records")
+	check(not traffic.sent.sGUILD and not traffic.sent.tGUILD and not traffic.sent.yGUILD and not traffic.sent.yWHISPER,
+		"an earlier copy's login draws no message about vendors")
+	reset()
+	login(new[4])
+	runUntil(clock + 60)
+	check(same({ new[4], old[2], new[2] }, snapshot) == 3 and vendors(new[4]) == vendors(new[2])
+		and #new[4].ns.Seen.Owners() == 3 and new[4].ns.Seen.Count() == 3,
+		"a current copy catches up on records and on the vendors, an offline member's included")
+
+	-- A current copy alone with earlier ones: its s gets no answer.
+	logout(new[1])
+	logout(new[2])
+	logout(new[4])
+	runUntil(clock + 5)
+	old[2].ns.Sync.SetOwn(randomProfs())
+	runUntil(clock + 10)
+	reset()
+	login(new[4])
+	runUntil(clock + 60)
+	check(snapshot(new[4]) == snapshot(old[2]) and traffic.sent.sGUILD == 1 and not traffic.sent.tGUILD,
+		"a current copy among earlier ones syncs its records and waits for no answer about vendors")
+	print(("mixed versions, wishlists on both sides (3 earlier, 4 current): %d checks so far"):format(checks))
 end
 
 print(("%d checks, %d failures"):format(checks, failures))

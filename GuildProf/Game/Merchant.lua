@@ -5,6 +5,8 @@ local _, ns = ...
 -- (GuildProfDB.seen). Nothing is removed: a limited item that is sold out
 -- is simply absent from the window.
 --   seen[recipeItemID][npcID] = { name, map (UI map ID), limited, at }
+-- What the account saw is shared with the guild as the character's record
+-- of Core/Seen.lua.
 -- A recipe on the player's wishlist that the merchant sells is announced in
 -- chat, once per vendor and session.
 
@@ -49,6 +51,14 @@ end
 
 local told = {}  -- "npcID:itemID" -> true once announced
 
+-- Hands the account's sightings to the sync; nothing is sent unless they
+-- changed.
+function Merchant.Share()
+	if ns.db and ns.db.seen and next(ns.db.seen) then
+		ns.Sync.SetSeen(ns.Seen.Encode(ns.db.seen))
+	end
+end
+
 -- Reads the open merchant window. Returns how many recipe items it holds.
 function Merchant.Scan()
 	local db = ns.db
@@ -83,6 +93,9 @@ function Merchant.Scan()
 				ns.Print(Merchant.L.WISHED:format(type(name) == "string" and name or "?", link or ("item " .. main)))
 			end
 		end
+	end
+	if found > 0 then
+		Merchant.Share()
 	end
 	if db.diag then
 		db.diag.merchant = ("npc %d %s: %d recipe items of %d"):format(npc, tostring(name), found, GetMerchantNumItems())

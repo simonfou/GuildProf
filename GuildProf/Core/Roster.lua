@@ -174,6 +174,16 @@ function Roster.Prune()
 	if wishes > 0 then
 		what[#what + 1] = wishes .. " wishlists removed"
 	end
+	-- So do the records of vendors seen; what they said stays in the
+	-- guild's set.
+	local Seen = ns.Seen
+	if Seen and not skipped then
+		for _, owner in ipairs(Seen.Owners()) do
+			if Roster.Former(owner) then
+				Seen.Remove(owner)
+			end
+		end
+	end
 	if #what == 0 then
 		return 0, "nobody left"
 	end
