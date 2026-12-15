@@ -150,7 +150,7 @@ local function login(node)
 		node.ns.Seen.Bind(node.db, node.guild)
 	end
 	node.ns.Sync.heard = {} -- a new session
-	node.ns.Sync.confirmed = nil
+	node.ns.Sync.confirmed, node.ns.Sync.other = nil, nil
 	after(1, function() node.ns.Sync.Hello() end)
 end
 
@@ -318,8 +318,8 @@ end
 check(holders == 22 and wrong == 0, ("renamed record held by %d/22 online, %d under the guessed name"):format(holders, wrong))
 
 -- Another member's message can equal one the player just sent: it is not
--- the player's echo when the name only starts like the player's, nor once
--- the player's own form was confirmed this session.
+-- the player's echo when the name only starts like the player's, nor when
+-- a namesake's name shows up once after the player's own form was learned.
 do
 	local p1 = nodes["Player1 Surname"]
 	local me, had = p1.ns.me, p1.ns.Store.Get("Player11 Surname")
@@ -328,6 +328,9 @@ do
 		and p1.ns.me == me and p1.ns.Store.Get("Player11 Surname") == had and p1.ns.Store.Get(me) ~= nil,
 		"a longer name and a namesake are not the player: nothing renamed")
 	check(p1.ns.Sync.OnOwnEcho(me) == true, "the player's own form still is")
+	check(p1.ns.Sync.OnOwnEcho("Player1 Namesake") == false and p1.ns.Sync.OnOwnEcho(me) == true
+		and p1.ns.Sync.OnOwnEcho("Player1 Namesake") == false and p1.ns.me == me,
+		"a namesake heard twice with the player's own echo in between is still not the player")
 end
 
 -- 6. Two players with stale tables log in together while nobody else is
@@ -1204,6 +1207,19 @@ else
 	check(snapshot(new[4]) == snapshot(old[2]) and traffic.sent.sGUILD == 1 and not traffic.sent.tGUILD,
 		"a current copy among earlier ones syncs its records and waits for no answer about vendors")
 	print(("mixed versions, wishlists on both sides (3 earlier, 4 current): %d checks so far"):format(checks))
+end
+
+-- Last, since it renames a player for good: a learned form gives way to
+-- another one that two echoes in a row carry.
+do
+	local p1 = nodes["Player1 Surname"]
+	local me = p1.ns.me
+	local had = p1.ns.Store.Get(me)
+	check(p1.ns.Sync.confirmed and had ~= nil and p1.ns.Sync.OnOwnEcho("Player1 Renamed") == false and p1.ns.me == me,
+		"a new form of the player's name is not taken at its first echo")
+	check(p1.ns.Sync.OnOwnEcho("Player1 Renamed") == true and p1.ns.me == "Player1 Renamed"
+		and p1.ns.Store.Get(me) == nil and p1.ns.Store.Get("Player1 Renamed") ~= nil,
+		"it is at the second in a row, and the record follows")
 end
 
 print(("%d checks, %d failures"):format(checks, failures))

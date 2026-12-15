@@ -228,6 +228,7 @@ handlers.PLAYER_LOGIN = function()
 	ns.guess = (realm and realm ~= "") and (name .. "-" .. realm) or name
 	if type(ns.char.me) == "string" and ns.char.me:sub(1, #baseName) == baseName then
 		ns.me = ns.char.me
+		ns.Sync.confirmed = true
 	else
 		ns.me = ns.guess
 	end

@@ -403,13 +403,23 @@ function Sync.OnOwnEcho(sender)
 		return false
 	end
 	-- Two members can send the same text at the same moment, and one's name
-	-- can start with the other's: the name must end where the player's
-	-- does, and a form confirmed this session is not replaced.
+	-- can start with the other's: the name must end where the player's does.
 	local after = sender:sub(#base + 1, #base + 1)
-	if (after ~= "" and after ~= " " and after ~= "-") or (Sync.confirmed and sender ~= ns.me) then
+	if after ~= "" and after ~= " " and after ~= "-" then
 		return false
 	end
-	Sync.confirmed = true
+	if sender == ns.me then
+		Sync.confirmed, Sync.other = true, nil
+		return true
+	end
+	-- A member with the same first name can do the same. A form learned from
+	-- an echo, in this session or a saved one, gives way to another only
+	-- when two echoes in a row carry it.
+	if Sync.confirmed and Sync.other ~= sender then
+		Sync.other = sender
+		return false
+	end
+	Sync.confirmed, Sync.other = true, nil
 	if sender ~= ns.me then
 		local renamed = ns.me and (Store.Get(ns.me) or Wish.Get(ns.me) or Seen.Get(ns.me))
 		if ns.me then
