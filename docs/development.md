@@ -28,8 +28,8 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
   Regenerate after a client patch. The tables ItemEffect, ItemXItemEffect
   and ItemSparse give the item that teaches each recipe.
 - Recipe sources: `GuildProf/Data/Sources.lua` is generated from the
-  recipe items of `Recipes.lua` and five inputs:
-  `python3 -I tools/gen_sources.py <mangos.sqlite> <profession_tooltip> <Faction.csv> <questiedb> <db2_dir> > GuildProf/Data/Sources.lua`.
+  recipe items of `Recipes.lua` and six inputs:
+  `python3 -I tools/gen_sources.py <mangos.sqlite> <profession_tooltip> <Faction.csv> <questiedb> <db2_dir> <sightings.tsv> > GuildProf/Data/Sources.lua`.
   - `<mangos.sqlite>`: the SQLite build of the vmangos world database
     (release `db_latest` of github.com/vmangos/core), the Classic world.
   - `<profession_tooltip>`: the folder of a published version of the addon
@@ -48,11 +48,23 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
     UiMapAssignment, DungeonEncounter and Map as CSV from wago.tools
     (`<Table>.csv` or `<Table>-<build>.csv`): zone names, and the
     dungeon of a boss QuestieDB gives no place for.
+  - `<sightings.tsv>`: the vendors players saw in game, written by
+    `python3 -I tools/sightings.py <GuildProf.lua | earlier.tsv> ... > sightings.tsv`
+    from the addon's SavedVariables file (the account's own sightings
+    and what guildmates shared; parsed as text, no character or guild
+    name in the output). An earlier list given first is kept and
+    extended, so the list grows over the harvests.
 
   The script prints on stderr how the sources compare (vendors,
   creatures and quests several know, and where they differ): read it
-  before keeping the output. An entry must never lose a row between two
-  generations with the same first three inputs. Regenerate after
+  before keeping the output. It also names the vendors it left out as
+  test-realm or unused ones, and where a sighting contradicts the
+  sources. An entry must never lose a row between two generations with
+  the same first three inputs:
+  `lua-5.1 tools/compare_sources.lua <old Sources.lua> <new Sources.lua>`
+  counts what the new file loses, changes and gains, and exits with 1 on
+  a loss, each of which needs a reason (a vendor left out on purpose is
+  one). Regenerate after
   `Recipes.lua` changes or when Profession Tooltip or QuestieDB ships
   newer data: the generated file's header names the versions it was
   built from. The data of ForeverDB.net is under

@@ -2,7 +2,7 @@
 """Generate GuildProf/Data/Sources.lua: where recipe items come from.
 
 Usage: python3 -I tools/gen_sources.py <mangos.sqlite> [<profession_tooltip> <Faction.csv>
-           [<questiedb> <db2_dir>]] > GuildProf/Data/Sources.lua
+           [<questiedb> <db2_dir> [<sightings.tsv>]]] > GuildProf/Data/Sources.lua
 
 <mangos.sqlite> is the SQLite build of the vmangos world database
 (github.com/vmangos/core, release db_latest), read at patch 1.12: the
@@ -15,7 +15,8 @@ factions. Without the last two, only the Classic world is described.
 (QuestieDB_Forever.toc holds its data); <db2_dir> holds the client tables
 AreaTable, UiMapAssignment, DungeonEncounter and Map as CSV
 (wago.tools/db2/<Table>/csv), which name its zones and tie a boss to its
-dungeon.
+dungeon. <sightings.tsv> lists vendors players saw in game, as
+tools/sightings.py writes it.
 
 The recipe items are read from GuildProf/Data/Recipes.lua; what another
 item teaching the same recipe offers is listed under the recipe's item.
@@ -26,7 +27,12 @@ is printed on stderr. QuestieDB comes last: it gives an entry to the items
 the first two leave without one and adds the vendors, creatures, quests
 and containers they lack. No row of theirs is removed, since QuestieDB has
 no limited stock, price, reputation or drop chance; where it differs is
-printed on stderr.
+printed on stderr. A vendor QuestieDB places on the public test realm, or
+one the Classic world marks unused, is left out of every source. The
+vendors seen in game come after: a vendor the data
+lacks is added, one it marks as not seen on this client loses that mark,
+and where a sighting contradicts the data (a name, limited stock) the
+data stays and the difference is printed.
 """
 import base64
 import collections
@@ -166,7 +172,7 @@ class QuestieDB:
     keys run from 1 is stored as an array."""
     NAME = 1
     ITEM_NPC_DROPS, ITEM_OBJECT_DROPS, ITEM_ITEM_DROPS, ITEM_QUESTS, ITEM_VENDORS = 2, 3, 4, 6, 14
-    NPC_MIN_LEVEL, NPC_MAX_LEVEL, NPC_RANK, NPC_SPAWNS, NPC_ZONE, NPC_SIDE = 4, 5, 6, 7, 9, 13
+    NPC_MIN_LEVEL, NPC_MAX_LEVEL, NPC_RANK, NPC_SPAWNS, NPC_ZONE, NPC_SIDE, NPC_TITLE = 4, 5, 6, 7, 9, 13, 14
     OBJECT_SPAWNS, OBJECT_ZONE = 4, 5
     BOSS = 3
 
@@ -947,7 +953,97 @@ def main():
                 report["items only in QuestieDB"] += 1
             elif e:
                 report["items in QuestieDB and another source"] += 1
+        # A creature the other sources name without a place gets the one
+        # QuestieDB or the client's dungeon list knows.
+        for e in entries.values():
+            for key in ("d", "p"):
+                rows = e.get(key)
+                if not rows:
+                    continue
+                for i, (cid, name, where) in enumerate(rows):
+                    rec = npc(cid) if where == "false" else None
+                    if rec and npc_place(rec) != "false":
+                        rows[i] = (cid, name, npc_place(rec))
+                        report["creature places added"] += 1
         print("QuestieDB " + questie.version + ":", file=sys.stderr)
+        for k, v in sorted(report.items()):
+            print(f"  {k}: {v}", file=sys.stderr)
+        for k, rows in differ.items():
+            print(f"  differs, {k}: {len(rows)}: {rows[:8]}", file=sys.stderr)
+
+    # A vendor of the public test realm, or one the world data marks unused,
+    # sells nothing in game: its rows are left out, whatever source lists them.
+    def out_of_game(cid, name):
+        if name.startswith("[UNUSED]"):
+            return "marked unused"
+        rec = questie.npc(cid) if questie else None
+        if rec and re.search(r"\bPTR\b", "%s / %s" % (rec.get(questie.NAME) or "", rec.get(questie.NPC_TITLE) or "")):
+            return "of the public test realm"
+        return None
+
+    left_out = collections.defaultdict(set)
+    for item in sorted(entries):
+        e = entries[item]
+        kept = []
+        for r in e.get("v", []):
+            why = out_of_game(r["id"], r["name"])
+            if why:
+                left_out[r["id"], r["name"], why].add(item)
+            else:
+                kept.append(r)
+        if "v" in e and not kept:
+            del e["v"]
+            if not any(k in e for k in ("w", "d", "p", "q", "o", "f", "t")):
+                del entries[item]
+                left_out["entries left without a source", "", ""].add(item)
+        elif "v" in e:
+            e["v"] = kept
+    for (cid, name, why), items in sorted(left_out.items(), key=str):
+        print(f"Vendor left out, {why}: {cid} {name}: {len(items)} items {sorted(items)}", file=sys.stderr)
+
+    seen_in_game = None
+    if len(sys.argv) > 6:
+        report = collections.Counter()
+        differ = collections.defaultdict(list)
+        seen_in_game = 0
+        with open(sys.argv[6], encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("#") or not line.strip():
+                    continue
+                item, cid, area, limited, name = line.rstrip("\n").split("\t")
+                item, cid, area, limited = int(item), int(cid), int(area), limited == "1"
+                if item not in wanted:
+                    report["sales of items this addon does not list, left out"] += 1
+                    continue
+                seen_in_game += 1
+                item = wanted[item]
+                e = entries.get(item)
+                row = next((r for r in e.get("v", []) if r["id"] == cid), None) if e else None
+                if row:
+                    report["sales the data lists"] += 1
+                    if row.get("unconfirmed"):
+                        row["unconfirmed"] = False
+                        report["vendor rows no longer marked as not seen on this client"] += 1
+                    if row["place"] == "false" and area:
+                        row["place"] = str(area)
+                        report["vendor places added"] += 1
+                    if name and row["name"] != name:
+                        differ["vendor name"].append((cid, row["name"], name))
+                    if row["limited"] != limited:
+                        differ["limited stock"].append((item, cid, row["limited"], limited))
+                elif not name:
+                    report["vendors without a name, left out"] += 1
+                else:
+                    if e is None:
+                        e = entries[item] = {"s": 4}
+                        report["items only seen in game"] += 1
+                    e.setdefault("v", []).append({"id": cid, "name": name, "place": str(area) if area else "false",
+                                                  "side": None, "limited": limited, "rep": None, "note": None})
+                    report["vendor rows added"] += 1
+        for e in entries.values():
+            if "v" in e:
+                e["v"].sort(key=lambda r: bool(r.get("unconfirmed")))
+        print("Seen in game (%d sales):" % seen_in_game, file=sys.stderr)
         for k, v in sorted(report.items()):
             print(f"  {k}: {v}", file=sys.stderr)
         for k, rows in differ.items():
@@ -977,6 +1073,8 @@ def main():
     if questie:
         out.write("-- Vendors, creatures, quests and containers the two lack come from QuestieDB\n")
         out.write("-- " + questie.version + " (github.com/Questie/QuestieDB, GPL-3.0).\n")
+    if seen_in_game:
+        out.write("-- %d sales seen in game by players of this client are counted in.\n" % seen_in_game)
     out.write("-- A place is an instance name, a UI map ID, a world point { continent, x, y }\n")
     out.write("-- whose zone the client names, or false. A reputation is { faction name,\n")
     out.write("-- standing } with 4 for Friendly up to 7 for Exalted, false for a standing\n")
@@ -999,7 +1097,7 @@ def main():
     out.write("--       \"H\" when it is those of one side,\n")
     out.write("--   u = true: not confirmed on this client,\n")
     out.write("--   s = 2 when the entry comes from ForeverDB, 3 from ForeverDB and the\n")
-    out.write("--       Classic world, 4 from QuestieDB alone; absent: from the Classic world }\n")
+    out.write("--       Classic world, 4 from neither; absent: from the Classic world }\n")
     out.write("ns.RecipeSources = {\n")
     counts = collections.Counter()
     labels = (("v", "vendor"), ("w", "world drop"), ("d", "creature drop"), ("p", "pickpocket"), ("q", "quest"),

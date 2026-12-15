@@ -760,6 +760,30 @@ ok, err = pcall(function()
 	check(seen[2589] == nil, "an item that teaches no recipe is ignored")
 	check(ns.db.diag.merchant == "npc 90123 Tess Threadbare: 2 recipe items of 3", "diag.merchant: " .. tostring(ns.db.diag.merchant))
 	runTimers(clock + 1)
+	-- What the account saw becomes the character's shared record, and a
+	-- guildmate's record shows its vendors after the player's own.
+	local own = ns.Seen.Get(ns.me)
+	local vendors = own and ns.Seen.Decode(own.data)
+	check(vendors and #vendors == 1 and vendors[1].npc == 90123 and vendors[1].name == "Tess Threadbare"
+		and #vendors[1].items == 2 and vendors[1].limited[7678] and not vendors[1].limited[254681],
+		"the sightings are the character's record for the guild: " .. tostring(own and own.data))
+	local rev = own.rev
+	event("MERCHANT_SHOW")
+	check(ns.Seen.Get(ns.me).rev == rev, "the same window read again changes nothing")
+	check(ns.Seen.Put("Bob Jones", 5, ns.Seen.Encode({ [254681] = { [90555] = { name = "Guild Vendor", map = 1411, limited = true },
+		[90123] = { name = "Tess Threadbare", map = 1453 } } })), "a guildmate's record is stored")
+	ns.Seen.Fold("Bob Jones")
+	local lines = table.concat(ns.UI.SourceLines(254681), "\n")
+	local mine, theirs = lines:find("Sold by Tess Threadbare, Map 1453 (|cff40c040" .. ns.UI.L.SEEN .. "|r)", 1, true),
+		lines:find("Sold by Guild Vendor, Map 1411 (" .. ns.UI.L.LIMITED .. ", |cff40c040" .. ns.UI.L.SEEN_GUILD .. "|r)", 1, true)
+	check(mine and theirs and mine < theirs and select(2, lines:gsub("Tess Threadbare", "")) == 1,
+		"own sightings first, a guildmate's vendor after with its mark, no vendor twice: " .. lines)
+	ns.db.seen[254681] = nil
+	check(ns.UI.SourceTag(254681) == ns.UI.L.TAG_VENDOR
+		and table.concat(ns.UI.SourceLines(254681), "\n"):find("Sold by Tess Threadbare, Map 1453 (|cff40c040" .. ns.UI.L.SEEN_GUILD, 1, true),
+		"a vendor only guildmates saw: the row says Vendor, the line says who saw it")
+	ns.db.seen[254681] = { [90123] = s }
+	ns.Seen.Remove("Bob Jones")
 	-- The list row and the detail of the recipe now name the vendor.
 	local row
 	for _, w in ipairs(created) do
@@ -847,10 +871,15 @@ ok, err = pcall(function()
 	check(notes(249532) == ns.UI.L.WHERE_UNSURE .. "\n" .. ns.UI.L.WHERE_FOREVERDB, "an entry not confirmed says so, with its credit: " .. notes(249532))
 	has(276928, "Sold by Vayn Moongaze, Map 2521 (Nightclaw Druids)", "a faction whose standing is not known")
 	check(notes(276928) == ns.UI.L.WHERE_FOREVERDB, "the credit of an entry from ForeverDB: " .. notes(276928))
+	local camp = where(273106)
+	check(camp:find("Shadetooth (Excavation Site: Wetlands)", 1, true) and not camp:find("Sold by", 1, true),
+		"a vendor of the public test realm is left out, the boss keeps its dungeon: " .. camp)
+	local gear = where(14639)
+	local fradd, namdo = gear:find("Sold by Fradd Swiftgear", 1, true), gear:find("Sold by Namdo Bizzfizzle[^\n]*Classic data%)")
+	check(fradd and namdo and fradd < namdo, "vendors seen on this client first, the others marked: " .. gear)
 	local dawn = where(13482)
-	local lightspark, hasana = dawn:find("Sold by Argent Quartermaster Lightspark, Zone 1415 (Argent Dawn - Honored)", 1, true),
-		dawn:find("Sold by Argent Quartermaster Hasana, Zone 1415 (Argent Dawn - Honored, Classic data)", 1, true)
-	check(lightspark and hasana and lightspark < hasana, "vendors seen on this client first, the others marked: " .. dawn)
+	check(dawn:find("Sold by Argent Quartermaster Hasana", 1, true) and not dawn:find("Classic data", 1, true),
+		"a vendor players saw in game is not marked: " .. dawn)
 	check(notes(13482) == ns.UI.L.WHERE_BOTH, "the credit of an entry from both sources: " .. notes(13482))
 	check(notes(5974) == ns.UI.L.WHERE_CLASSIC, "an entry of the Classic world alone: " .. notes(5974))
 	ns.RecipeSources[-1] = { w = true, s = 2 }
