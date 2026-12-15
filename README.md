@@ -108,8 +108,8 @@ their data.
 - Two members who both missed a change while offline get it at the next
   login or `/gp sync` of either one.
 - Wishlists are shared between members on version 1.3.0 or later; an
-  older copy ignores them. The same holds for the vendors seen in game:
-  a copy from before that sharing ignores them.
+  older copy ignores them. The vendors seen in game are shared between
+  members on version 1.4.0 or later.
 - The auction house search takes items only: shift-clicking a recipe
   that creates no item (an enchantment, for example) does nothing there.
 
