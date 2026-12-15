@@ -43,8 +43,6 @@ local L = {
 	WISH_HINT = "For recipes nobody in the guild knows yet. Guild members see your list.",
 	WHERE = "Where to find it",
 	WHERE_CLASSIC = "From Classic data: it may differ on this realm.",
-	WHERE_FOREVERDB = "Data from ForeverDB.net",
-	WHERE_BOTH = "Data from ForeverDB.net and from Classic data, which may differ on this realm.",
 	WHERE_UNSURE = "Not confirmed on this realm yet.",
 	WHERE_UNKNOWN = "Not known yet.",
 	SOLD_BY = "Sold by %s",
@@ -437,10 +435,10 @@ local function sourceNotes(item, fromData)
 		if src.u then
 			notes[#notes + 1] = L.WHERE_UNSURE
 		end
-		-- The credit ForeverDB's data asks for, and the caveat of the
-		-- Classic world; an entry from neither (4) carries no line.
-		if src.s ~= 4 then
-			notes[#notes + 1] = src.s == 2 and L.WHERE_FOREVERDB or src.s == 3 and L.WHERE_BOTH or L.WHERE_CLASSIC
+		-- The caveat of the Classic world: an entry built for this client
+		-- alone (2 and 4) carries no line.
+		if src.s ~= 2 and src.s ~= 4 then
+			notes[#notes + 1] = L.WHERE_CLASSIC
 		end
 	end
 	return notes

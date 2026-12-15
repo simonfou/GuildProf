@@ -74,6 +74,6 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
   Things ships newer data: the generated file's header names the versions it was
   built from. The data of ForeverDB.net is under
   GPL-3.0 with a credit as attribution term: the header of the generated
-  file, the README and the note under the sources in the window carry it.
+  file and the README carry it.
 
 Design, sync protocol and the in-game checks: [design.md](design.md).

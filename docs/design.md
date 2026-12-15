@@ -151,15 +151,16 @@ teaching it goes to a member who wants it when it drops or is on sale.
   when ForeverDB lists vendors for the item. Creatures the Classic world
   does not have come first, creatures it has without the drop after its
   own; quests are added; the 1 % floor applies to what ForeverDB adds next
-  to another source. An entry records its origin, and the window says it
-  under the sources: the credit "Data from ForeverDB.net", the Classic
-  caveat, and "Not confirmed on this realm yet" for what ForeverDB marks
-  uncertain. What another item teaching the same recipe offers
+  to another source. An entry records its origin, and the window notes
+  under the sources what a player should doubt: the Classic caveat for
+  an entry that holds Classic data, and "Not confirmed on this realm
+  yet" for what ForeverDB marks uncertain. It names no source: the
+  credits are in the README and in the header of the generated file.
+  What another item teaching the same recipe offers
   (`ns.RecipeItemAlts`) is listed under the recipe's item.
 
   QuestieDB comes after the two and removes nothing. It gives an entry to the
-  items the first two leave without one (such an entry shows no credit
-  and no caveat), and adds to the others the vendors they lack, the
+  items the first two leave without one (such an entry shows no caveat), and adds to the others the vendors they lack, the
   creatures of an item they list none for, and quests. "Dropped by
   various creatures" gives way to the creatures' names when QuestieDB
   lists 50 or fewer; a world drop with a level range gains them only
@@ -177,7 +178,9 @@ teaching it goes to a member who wants it when it drops or is on sale.
 
   All The Things (its database for this client, `db/Camelot`, parsed as
   text) follows the same way, after a comparison printed on stderr: it
-  adds the vendors an entry lacks, names the creatures of an item no
+  adds the vendors an entry lacks (with the standing they ask for; its
+  limited-stock mark is not used, the sales seen in game contradict it
+  as often as they confirm it), names the creatures of an item no
   source names any for (a world drop with a level range stays as it
   is), names the object that holds an item nothing else gives, and
   gives an entry to an item the others leave without one. What it marks
@@ -193,9 +196,10 @@ teaching it goes to a member who wants it when it drops or is on sale.
 
   The vendors players saw in game (`tools/sightings.py`, below) come
   last: a vendor the sources lack is added with its UI map, a row marked
-  as not seen on this client loses the mark, and where a sighting
-  contradicts the sources (a name, limited stock) the sources stay and
-  the difference is printed for a reader to judge.
+  as not seen on this client loses the mark, and limited stock is set as
+  the merchant window showed it (the change is printed). Where a name
+  differs the sources stay and the difference is printed for a reader
+  to judge.
 
   1,717 of the 1,805 recipe items have an entry (747 from the Classic
   world, 690 from ForeverDB alone, 280 from QuestieDB or All The Things
@@ -410,7 +414,7 @@ First `/console scriptErrors 1`, then a full game restart for a first install; `
 | GP18 | Hover the item that teaches a wished recipe, in the window or at a merchant | the item's tooltip ends with a starred line "GuildProf wishlist: you", set apart by an empty line | the line confirmed at a merchant; the star not run |
 | GP19 | A group loot roll on an item that teaches a wished recipe | one line in the player's own chat naming the members who wish it | not run: whether Forever dungeons open group rolls is not known |
 | GP20 | Two members on a version with wishlists; one stars a recipe | the other sees it in the Wishlist entry and in the recipe's "Wanted by" | not run |
-| GP21 | Select a recipe nobody knows whose item is sold for Merchant's Favor | a vendor line with its zone named by the client and the price, then "Data from ForeverDB.net" | confirmed, with a vendor seen in game first and the other side's vendor greyed |
+| GP21 | Select a recipe nobody knows whose item is sold for Merchant's Favor | a vendor line with its zone named by the client and the price, and no line naming a source | confirmed, with a vendor seen in game first and the other side's vendor greyed |
 | GP22 | Select the unknown Enchanting recipe Arcane Forge | "Dropped by Nanaya (The Shaper's Terrace)", no line about the data under it | not run |
 | GP23 | Select an unknown recipe whose sources end with "+N more creatures", click the sources, click again | every creature on its own line with its zone and "Click to shorten the list"; the short list comes back | not run |
 | GP24 | Two members on a version that shares vendors; one opens a merchant that sells a recipe nobody knows, the other selects that recipe | the vendor under "Where to find it", marked "seen by a guildmate"; `/gp status` counts the sales known in the guild | not run |

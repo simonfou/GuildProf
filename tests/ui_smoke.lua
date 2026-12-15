@@ -683,7 +683,7 @@ ok, err = pcall(function()
 	local wenna, kireena = text:find("Sold by Wenna Silkbeard, Zone 1415 -2859", 1, true), text:find("Sold by Kireena, Zone 1414 -1153", 1, true)
 	check(wenna and kireena and wenna < kireena, "own side's vendor first, zones from the client: " .. text)
 	check(text:find("Wenna Silkbeard, Zone 1415 -2859 (Alliance)", 1, true), "the side is noted, and no limited stock where this client showed none")
-	check(text:find(ns.UI.L.WHERE_BOTH, 1, true) and not text:find(ns.UI.L.WHERE_CLASSIC, 1, true), "the origins of the data are said")
+	check(text:find(ns.UI.L.WHERE_CLASSIC, 1, true) and not text:find("ForeverDB", 1, true), "the Classic caveat is said, and no source is named")
 	-- The pane is as tall as what it draws, and another recipe starts at its top.
 	local pane = ns.UI.detail
 	local _, breaks = text:gsub("\n", "")
@@ -868,14 +868,14 @@ ok, err = pcall(function()
 	local favor = where(249532)
 	check(favor:find("Beneris", 1, true) < favor:find("|cff808080Sold by Alynsia, Map 1433 (Alliance, 240 Merchant's Favor)|r", 1, true),
 		"the other side's vendor after, greyed: " .. favor)
-	check(notes(249532) == ns.UI.L.WHERE_UNSURE .. "\n" .. ns.UI.L.WHERE_FOREVERDB, "an entry not confirmed says so, with its credit: " .. notes(249532))
+	check(notes(249532) == ns.UI.L.WHERE_UNSURE, "an entry not confirmed says so: " .. notes(249532))
 	has(276928, "Sold by Vayn Moongaze, Map 2521 (Nightclaw Druids)", "a faction whose standing is not known")
-	check(notes(276928) == ns.UI.L.WHERE_FOREVERDB, "the credit of an entry from ForeverDB: " .. notes(276928))
+	check(notes(276928) == "", "an entry built for this client alone has no note: " .. notes(276928))
 	local camp = where(273106)
 	check(camp:find("Shadetooth (Excavation Site: Wetlands)", 1, true) and not camp:find("Sold by", 1, true),
 		"a vendor of the public test realm is left out, the boss keeps its dungeon: " .. camp)
 	local only = where(275586)
-	check(only:find("Sold by Aendel Windspear", 1, true) and notes(275586) == "",
+	check(only:find("Sold by Aendel Windspear", 1, true) and only:find("Cenarion Circle - Friendly", 1, true) and notes(275586) == "",
 		"an entry of neither ForeverDB nor the Classic world has no note: " .. only .. " / " .. notes(275586))
 	local gear = where(14639)
 	local fradd, namdo = gear:find("Sold by Fradd Swiftgear", 1, true), gear:find("Sold by Namdo Bizzfizzle[^\n]*Classic data%)")
@@ -883,7 +883,7 @@ ok, err = pcall(function()
 	local dawn = where(13482)
 	check(dawn:find("Sold by Argent Quartermaster Hasana", 1, true) and not dawn:find("Classic data", 1, true),
 		"a vendor players saw in game is not marked: " .. dawn)
-	check(notes(13482) == ns.UI.L.WHERE_BOTH, "the credit of an entry from both sources: " .. notes(13482))
+	check(notes(13482) == ns.UI.L.WHERE_CLASSIC, "an entry partly from the Classic world carries the caveat: " .. notes(13482))
 	check(notes(5974) == ns.UI.L.WHERE_CLASSIC, "an entry of the Classic world alone: " .. notes(5974))
 	ns.RecipeSources[-1] = { w = true, s = 2 }
 	check(where(-1) == ns.UI.L.WORLD_DROP_ANY, "creatures that are not named: " .. where(-1))
