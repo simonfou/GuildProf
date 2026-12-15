@@ -36,9 +36,9 @@ entry lacks, the creatures of an item no source names any for, and an
 entry for an item the others leave without one. A vendor QuestieDB places on the public test realm, or
 one the Classic world marks unused, is left out of every source. The
 vendors seen in game come after: a vendor the data
-lacks is added, one it marks as not seen on this client loses that mark,
-and where a sighting contradicts the data (a name, limited stock) the
-data stays and the difference is printed.
+lacks is added, one it marks as not seen on this client loses that mark
+and takes the limited stock the merchant window showed; where a name
+differs the data stays and the difference is printed.
 """
 import base64
 import collections
@@ -451,9 +451,11 @@ class AllTheThings:
                 yield from self._walk(inner, chain)
 
     def placements(self, wanted):
-        """{item: {"v": {npc: UI map or None}, "d": {npc: UI map or None},
-        "o": [object, ...], "other": {what, ...}}} of the wanted items that
-        the addon places somewhere and does not mark unobtainable or removed."""
+        """{item: {"v": {npc: (UI map or None, (faction, reputation points)
+        or None, limited stock, "A", "H" or None)}, "d": {npc: UI map or
+        None}, "o": [object, ...], "other": {what, ...}}} of the wanted
+        items that the addon places somewhere and does not mark
+        unobtainable or removed."""
         found = {}
         for name, trees in self.trees.items():
             for call, chain in (x for tree in trees for x in self._walk(tree, ())):
@@ -472,7 +474,15 @@ class AllTheThings:
                 if near and near[0] == "n":
                     coords = self._props(near).get("coords") or {}
                     ui_map = next(iter(coords)) if len(coords) == 1 else maps[-1] if maps else None
-                    at["v" if self.vendors in under or "cost" in props else "d"].setdefault(near[1][0], ui_map)
+                    if self.vendors in under or "cost" in props:
+                        # The standing asked for is on the recipe or on its vendor.
+                        asked = next((self._props(c)["minReputation"] for c in (call,) + chain[:chain.index(near) - 1:-1]
+                                      if "minReputation" in self._props(c)), None)
+                        at["v"].setdefault(near[1][0], (
+                            ui_map, (asked.get(1), asked.get(2)) if isinstance(asked, dict) else None,
+                            bool(props.get("isLimited")), {1: "H", 2: "A"}.get(self._props(near).get("r"))))
+                    else:
+                        at["d"].setdefault(near[1][0], ui_map)
                     placed = True
                 elif near and near[0] == "e":
                     boss = self._props(near)
@@ -1190,6 +1200,13 @@ def main():
                 return rec[questie.NAME], rec
             return (creatures[cid][0], None) if cid in creatures else (None, None)
 
+        def standing(asked):
+            """(faction name, standing) of All The Things' (faction, points)."""
+            points = {3000: 4, 9000: 5, 21000: 6, 42000: 7}
+            if not asked or asked[0] not in faction_names or asked[1] not in points:
+                return None
+            return (faction_names[asked[0]], points[asked[1]])
+
         for item, found in sorted(things.placements(wanted).items()):
             e = entries.get(item, {})
             existed = bool(e)
@@ -1206,9 +1223,18 @@ def main():
                     differ["items All The Things places without a vendor"].append(
                         (item, sorted(r["name"] for r in e["v"])[:3]))
             new = []
-            for cid, ui_map in sorted(found["v"].items()):
+            for cid, (ui_map, asked, limited, side) in sorted(found["v"].items()):
                 name, rec = known(cid)
                 if cid in have:
+                    row = next(r for r in e["v"] if r["id"] == cid)
+                    # Its limited-stock mark is counted, not used: on the
+                    # sales seen in game it is wrong as often as right.
+                    if row["limited"] != limited:
+                        report["vendor rows whose limited stock All The Things marks otherwise"] += 1
+                    if standing(asked) and row["rep"] and row["rep"][1] and standing(asked) != tuple(row["rep"]):
+                        differ["reputation"].append((item, row["name"], tuple(row["rep"]), standing(asked)))
+                    elif standing(asked) and not row["rep"]:
+                        report["vendor rows whose reputation only All The Things gives, left as they are"] += 1
                     continue
                 if not name:
                     report["vendors without a name, left out"] += 1
@@ -1216,8 +1242,8 @@ def main():
                 faction = rec.get(questie.NPC_SIDE) if rec else None
                 new.append({"id": cid, "name": name,
                             "place": str(ui_map) if ui_map else npc_place(rec) if rec else "false",
-                            "side": faction if faction in ("A", "H") else None,
-                            "limited": False, "rep": None, "note": None})
+                            "side": faction if faction in ("A", "H") else side,
+                            "limited": False, "rep": standing(asked), "note": None})
             if new:
                 report["vendor rows added"] += len(new)
                 e["v"] = e.get("v", []) + sorted(new, key=lambda r: (r["name"], r["id"]))
@@ -1319,7 +1345,9 @@ def main():
                     if name and row["name"] != name:
                         differ["vendor name"].append((cid, row["name"], name))
                     if row["limited"] != limited:
-                        differ["limited stock"].append((item, cid, row["limited"], limited))
+                        # The merchant window is the game's own answer.
+                        differ["limited stock, set as seen in game"].append((item, cid, row["limited"], limited))
+                        row["limited"] = limited
                 elif not name:
                     report["vendors without a name, left out"] += 1
                 else:
