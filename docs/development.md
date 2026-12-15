@@ -28,8 +28,8 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
   Regenerate after a client patch. The tables ItemEffect, ItemXItemEffect
   and ItemSparse give the item that teaches each recipe.
 - Recipe sources: `GuildProf/Data/Sources.lua` is generated from the
-  recipe items of `Recipes.lua` and six inputs:
-  `python3 -I tools/gen_sources.py <mangos.sqlite> <profession_tooltip> <Faction.csv> <questiedb> <db2_dir> <sightings.tsv> > GuildProf/Data/Sources.lua`.
+  recipe items of `Recipes.lua` and seven inputs:
+  `python3 -I tools/gen_sources.py <mangos.sqlite> <profession_tooltip> <Faction.csv> <questiedb> <db2_dir> <sightings.tsv> <allthethings> > GuildProf/Data/Sources.lua`.
   - `<mangos.sqlite>`: the SQLite build of the vmangos world database
     (release `db_latest` of github.com/vmangos/core), the Classic world.
   - `<profession_tooltip>`: the folder of a published version of the addon
@@ -54,6 +54,11 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
     and what guildmates shared; parsed as text, no character or guild
     name in the output). An earlier list given first is kept and
     extended, so the list grows over the harvests.
+  - `<allthethings>`: the folder of a published version of the addon
+    All The Things (the data was built from 5.5.5): its `AllTheThings.toc`,
+    its `LICENSE` (the MIT notice, copied into the generated header) and
+    `db/Camelot`, the database it loads on this client. The category
+    files are parsed as text; nothing of it is run.
 
   The script prints on stderr how the sources compare (vendors,
   creatures and quests several know, and where they differ): read it
@@ -65,8 +70,8 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
   counts what the new file loses, changes and gains, and exits with 1 on
   a loss, each of which needs a reason (a vendor left out on purpose is
   one). Regenerate after
-  `Recipes.lua` changes or when Profession Tooltip or QuestieDB ships
-  newer data: the generated file's header names the versions it was
+  `Recipes.lua` changes or when Profession Tooltip, QuestieDB or All The
+  Things ships newer data: the generated file's header names the versions it was
   built from. The data of ForeverDB.net is under
   GPL-3.0 with a credit as attribution term: the header of the generated
   file, the README and the note under the sources in the window carry it.

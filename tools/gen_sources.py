@@ -2,7 +2,8 @@
 """Generate GuildProf/Data/Sources.lua: where recipe items come from.
 
 Usage: python3 -I tools/gen_sources.py <mangos.sqlite> [<profession_tooltip> <Faction.csv>
-           [<questiedb> <db2_dir> [<sightings.tsv>]]] > GuildProf/Data/Sources.lua
+           [<questiedb> <db2_dir> [<sightings.tsv> [<allthethings>]]]]
+           > GuildProf/Data/Sources.lua
 
 <mangos.sqlite> is the SQLite build of the vmangos world database
 (github.com/vmangos/core, release db_latest), read at patch 1.12: the
@@ -16,7 +17,10 @@ factions. Without the last two, only the Classic world is described.
 AreaTable, UiMapAssignment, DungeonEncounter and Map as CSV
 (wago.tools/db2/<Table>/csv), which name its zones and tie a boss to its
 dungeon. <sightings.tsv> lists vendors players saw in game, as
-tools/sightings.py writes it.
+tools/sightings.py writes it. <allthethings> is the folder of the addon
+All The Things (github.com/ATTWoWAddon/AllTheThings, MIT), whose
+db/Camelot folder is the database it loads on this client; its files are
+parsed as text.
 
 The recipe items are read from GuildProf/Data/Recipes.lua; what another
 item teaching the same recipe offers is listed under the recipe's item.
@@ -27,7 +31,9 @@ is printed on stderr. QuestieDB comes last: it gives an entry to the items
 the first two leave without one and adds the vendors, creatures, quests
 and containers they lack. No row of theirs is removed, since QuestieDB has
 no limited stock, price, reputation or drop chance; where it differs is
-printed on stderr. A vendor QuestieDB places on the public test realm, or
+printed on stderr. All The Things follows the same way: the vendors an
+entry lacks, the creatures of an item no source names any for, and an
+entry for an item the others leave without one. A vendor QuestieDB places on the public test realm, or
 one the Classic world marks unused, is left out of every source. The
 vendors seen in game come after: a vendor the data
 lacks is added, one it marks as not seen on this client loses that mark,
@@ -292,6 +298,206 @@ class ClientWorld:
 
     def dungeon_of(self, name):
         return self.encounters.get(name.lower())
+
+class AllTheThings:
+    """Where the addon All The Things places items, read from the category
+    files of the database it loads on this client (db/Camelot).
+
+    A category is one expression of nested constructor calls,
+    "n(<npc>,{coords={...},g={r(<spell>,{itemID=<item>}),...}})": a creature,
+    an encounter, a map, a header, with what it gives in "g". The files are
+    parsed as text; function bodies are skipped."""
+    # Categories that say what exists, not where it comes from.
+    LISTS = {"NeverImplemented", "Unsorted", "Craftables", "Professions", "Character", "HiddenQuestTriggers"}
+    TOKEN = re.compile(r"""
+        \s+ | --[^\n]* |
+        (?P<string>"(?:[^"\\]|\\.)*") |
+        (?P<number>-?(?:0x[0-9a-fA-F]+|\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+)) |
+        (?P<name>[A-Za-z_][A-Za-z0-9_.]*) |
+        (?P<punct>[{}()\[\]=,;])
+    """, re.X | re.S)
+    BLOCK = re.compile(r"""
+        "(?:[^"\\]|\\.)*" | --[^\n]* |
+        (?<![A-Za-z0-9_.])(?P<word>function|if|do|repeat|end|until)(?![A-Za-z0-9_])
+    """, re.X | re.S)
+
+    def __init__(self, folder):
+        with open(os.path.join(folder, "AllTheThings.toc"), encoding="utf-8-sig") as f:
+            version = re.search(r"^## Version: (.+?)\s*$", f.read(), re.M)
+        self.version = "AllTheThings " + (version.group(1) if version else "unknown")
+        # The MIT notice has to travel with what is taken from the addon.
+        with open(os.path.join(folder, "LICENSE"), encoding="utf-8-sig") as f:
+            self.notice = [line.rstrip() for line in f.read().strip().splitlines()]
+        if not any(line.startswith("Copyright") for line in self.notice) or "MIT License" not in self.notice[0]:
+            raise SystemExit("All The Things: LICENSE is not the MIT notice this script expects")
+        db = os.path.join(folder, "db", "Camelot")
+        with open(os.path.join(db, "NameDB.lua"), encoding="utf-8-sig") as f:
+            headers = dict(re.findall(r"^\s*([A-Z_]+) = (-?\d+),", f.read(), re.M))
+        self.vendors = int(headers["VENDORS"])
+        self.trees = {}
+        for path in sorted(glob.glob(os.path.join(db, "Categories", "*.lua"))):
+            name = os.path.basename(path)[:-4]
+            if name in self.LISTS:
+                continue
+            with open(path, encoding="utf-8-sig") as f:
+                text = f.read()
+            for m in re.finditer(r"categories\.\w+\s*=\s*", text):
+                self.text, self.at = text, m.end()
+                self._next()
+                self.trees.setdefault(name, []).append(self._value())
+        del self.text
+
+    def _next(self):
+        while True:
+            m = self.TOKEN.match(self.text, self.at)
+            if not m:
+                self.kind, self.tok = "end", self.text[self.at:self.at + 1]
+                return
+            self.at = m.end()
+            if m.lastgroup:
+                self.kind, self.tok = m.lastgroup, m.group(m.lastgroup)
+                return
+
+    def _expect(self, tok):
+        if self.tok != tok:
+            raise ValueError("All The Things: expected %r at %d: %r" % (tok, self.at, self.text[self.at - 40:self.at + 40]))
+        self._next()
+
+    def _value(self):
+        """A number, a string, a table as dict (keys 1..n for its list part)
+        or a call as (constructor, [arguments])."""
+        kind, tok = self.kind, self.tok
+        if kind == "number":
+            self._next()
+            return int(tok, 0) if re.fullmatch(r"-?(0x[0-9a-fA-F]+|\d+)", tok) else float(tok)
+        if kind == "string":
+            self._next()
+            return tok[1:-1]
+        if tok == "{":
+            self._next()
+            table, n = {}, 0
+            while self.tok != "}":
+                if self.tok == "[":
+                    self._next()
+                    key = self._value()
+                    self._expect("]")
+                    self._expect("=")
+                    table[key] = self._value()
+                elif kind_is_key(self):
+                    key = self.tok
+                    self._next()
+                    self._expect("=")
+                    table[key] = self._value()
+                else:
+                    n += 1
+                    table[n] = self._value()
+                if self.tok in (",", ";"):
+                    self._next()
+            self._next()
+            return table
+        if tok == "(":
+            # (<wrapper>)(<value>): the wrapped value is what counts.
+            self._next()
+            inner = self._value()
+            self._expect(")")
+            if self.tok != "(":
+                return inner
+            self._next()
+            value = self._value()
+            self._expect(")")
+            return value
+        if tok == "function":
+            depth = 1
+            for m in self.BLOCK.finditer(self.text, self.at):
+                word = m.group("word")
+                if word in ("function", "if", "do", "repeat"):
+                    depth += 1
+                elif word in ("end", "until"):
+                    depth -= 1
+                    if depth == 0:
+                        self.at = m.end()
+                        break
+            self._next()
+            return None
+        if kind == "name":
+            self._next()
+            if self.tok != "(":
+                return {"true": True, "false": False}.get(tok)
+            self._next()
+            args = []
+            while self.tok != ")":
+                args.append(self._value())
+                if self.tok == ",":
+                    self._next()
+            self._next()
+            return (tok, args)
+        raise ValueError("All The Things: unexpected %r at %d: %r" % (tok, self.at, self.text[self.at - 40:self.at + 40]))
+
+    @staticmethod
+    def _props(call):
+        return next((a for a in call[1] if isinstance(a, dict)), {})
+
+    @staticmethod
+    def _list(value):
+        return [value[k] for k in sorted(k for k in value if isinstance(k, int))] if isinstance(value, dict) else []
+
+    def _walk(self, value, chain):
+        if isinstance(value, tuple):
+            yield value, chain
+            chain = chain + (value,)
+            value = value[1]
+        for inner in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+            if isinstance(inner, (tuple, dict, list)):
+                yield from self._walk(inner, chain)
+
+    def placements(self, wanted):
+        """{item: {"v": {npc: UI map or None}, "d": {npc: UI map or None},
+        "o": [object, ...], "other": {what, ...}}} of the wanted items that
+        the addon places somewhere and does not mark unobtainable or removed."""
+        found = {}
+        for name, trees in self.trees.items():
+            for call, chain in (x for tree in trees for x in self._walk(tree, ())):
+                props = self._props(call)
+                first = call[1][0] if call[1] and isinstance(call[1][0], int) else None
+                item = first if call[0] == "i" else props.get("itemID") if call[0] == "r" else None
+                if item not in wanted:
+                    continue
+                if any("u" in self._props(c) or "rwp" in self._props(c) for c in chain + (call,)):
+                    continue
+                at = found.setdefault(wanted[item], {"v": {}, "d": {}, "o": [], "other": set()})
+                under = [c[1][0] for c in chain if c[0] == "h" and c[1]]
+                maps = [c[1][0] for c in chain if c[0] == "m" and c[1]]
+                near = next((c for c in reversed(chain) if c[0] in ("n", "e", "q", "o", "i")), None)
+                placed = False
+                if near and near[0] == "n":
+                    coords = self._props(near).get("coords") or {}
+                    ui_map = next(iter(coords)) if len(coords) == 1 else maps[-1] if maps else None
+                    at["v" if self.vendors in under or "cost" in props else "d"].setdefault(near[1][0], ui_map)
+                    placed = True
+                elif near and near[0] == "e":
+                    boss = self._props(near)
+                    for cid in ([boss["npcID"]] if "npcID" in boss else []) + self._list(boss.get("crs")):
+                        at["d"].setdefault(cid, None)
+                        placed = True
+                elif near and near[0] == "o":
+                    at["o"].append(near[1][0])
+                    placed = True
+                for cid in self._list(props.get("crs")):
+                    at["d"].setdefault(cid, maps[-1] if maps else None)
+                    placed = True
+                for provider in self._list(props.get("providers")):
+                    if provider.get(1) == "o":
+                        at["o"].append(provider.get(2))
+                        placed = True
+                if not placed:
+                    at["other"].add("a quest" if near and near[0] == "q" else "a container" if near and near[0] == "i"
+                                    else name)
+        return found
+
+
+def kind_is_key(parser):
+    """True when the parser stands on the name of a "name = value" field."""
+    return parser.kind == "name" and re.match(r"\s*=", parser.text[parser.at:]) is not None
 
 
 def main():
@@ -971,6 +1177,89 @@ def main():
         for k, rows in differ.items():
             print(f"  differs, {k}: {len(rows)}: {rows[:8]}", file=sys.stderr)
 
+    # All The Things: what an entry lacks is added, nothing is removed.
+    things = None
+    if len(sys.argv) > 7:
+        things = AllTheThings(sys.argv[7])
+        report = collections.Counter()
+        differ = collections.defaultdict(list)
+
+        def known(cid):
+            rec = npc(cid)
+            if rec:
+                return rec[questie.NAME], rec
+            return (creatures[cid][0], None) if cid in creatures else (None, None)
+
+        for item, found in sorted(things.placements(wanted).items()):
+            e = entries.get(item, {})
+            existed = bool(e)
+            have = {r["id"] for r in e.get("v", [])}
+            if have or found["v"]:
+                theirs = set(found["v"])
+                kind = ("same vendors" if have == theirs else "only in All The Things" if not have
+                        else "only in the other sources" if not theirs
+                        else "All The Things lists more" if have < theirs
+                        else "the other sources list more" if have > theirs
+                        else "each lists vendors the other lacks")
+                report["items with vendors: " + kind] += 1
+                if kind == "only in the other sources":
+                    differ["items All The Things places without a vendor"].append(
+                        (item, sorted(r["name"] for r in e["v"])[:3]))
+            new = []
+            for cid, ui_map in sorted(found["v"].items()):
+                name, rec = known(cid)
+                if cid in have:
+                    continue
+                if not name:
+                    report["vendors without a name, left out"] += 1
+                    continue
+                faction = rec.get(questie.NPC_SIDE) if rec else None
+                new.append({"id": cid, "name": name,
+                            "place": str(ui_map) if ui_map else npc_place(rec) if rec else "false",
+                            "side": faction if faction in ("A", "H") else None,
+                            "limited": False, "rep": None, "note": None})
+            if new:
+                report["vendor rows added"] += len(new)
+                e["v"] = e.get("v", []) + sorted(new, key=lambda r: (r["name"], r["id"]))
+
+            droppers = [(cid, known(cid), ui_map) for cid, ui_map in found["d"].items() if known(cid)[0]]
+            named = [(cid, name, npc_place(rec) if rec and npc_place(rec) != "false" else str(ui_map) if ui_map else "false")
+                     for cid, (name, rec), ui_map in droppers]
+            if "d" in e and droppers:
+                ours, theirs = {r[0] for r in e["d"]}, {cid for cid, _, _ in droppers}
+                report["items with listed drop creatures: " + ("some in common" if ours & theirs else "none in common")] += 1
+                if not ours & theirs:
+                    differ["drop creatures"].append((item, sorted(r[1] for r in e["d"])[:3], sorted(n for _, n, _ in named)[:3]))
+            elif droppers and ("w" not in e or e["w"] is True) and len(droppers) <= WORLD_DROP:
+                e["d"], e["n"] = named, len(named)
+                e.pop("w", None)
+                report["items that gain named creatures"] += 1
+                report["drop creatures added"] += len(named)
+            elif droppers:
+                report["world drops with a level range, left as they are"] += 1
+
+            if found["o"] and not any(k in e for k in ("v", "d", "w", "o")):
+                names = []
+                for oid in found["o"]:
+                    rec = questie.game_object(oid)
+                    if rec and rec.get(questie.NAME) and rec[questie.NAME] not in names:
+                        names.append(rec[questie.NAME])
+                if names:
+                    e["o"] = [(n, "false") for n in names[:CONTAINERS]]
+                    report["chests and containers added"] += len(e["o"])
+
+            if e and not existed:
+                e["s"] = 4
+                entries[item] = e
+                report["items only in All The Things"] += 1
+            elif not e:
+                report["items placed in a way no row holds (%s)" % ", ".join(sorted(found["other"]) or ["nothing usable"])] += 1
+        print(things.version + ":", file=sys.stderr)
+        for k, v in sorted(report.items()):
+            print(f"  {k}: {v}", file=sys.stderr)
+        for k, rows in differ.items():
+            print(f"  differs, {k}: {len(rows)}: {rows[:20]}", file=sys.stderr)
+
     # A vendor of the public test realm, or one the world data marks unused,
     # sells nothing in game: its rows are left out, whatever source lists them.
     def out_of_game(cid, name):
@@ -1073,6 +1362,11 @@ def main():
     if questie:
         out.write("-- Vendors, creatures, quests and containers the two lack come from QuestieDB\n")
         out.write("-- " + questie.version + " (github.com/Questie/QuestieDB, GPL-3.0).\n")
+    if things:
+        out.write("-- Vendors, creatures and containers the others lack come from\n")
+        out.write("-- " + things.version + " (github.com/ATTWoWAddon/AllTheThings), under its license:\n")
+        for line in things.notice:
+            out.write(("--   " + line).rstrip() + "\n")
     if seen_in_game:
         out.write("-- %d sales seen in game by players of this client are counted in.\n" % seen_in_game)
     out.write("-- A place is an instance name, a UI map ID, a world point { continent, x, y }\n")

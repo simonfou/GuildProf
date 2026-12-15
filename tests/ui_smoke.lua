@@ -874,6 +874,9 @@ ok, err = pcall(function()
 	local camp = where(273106)
 	check(camp:find("Shadetooth (Excavation Site: Wetlands)", 1, true) and not camp:find("Sold by", 1, true),
 		"a vendor of the public test realm is left out, the boss keeps its dungeon: " .. camp)
+	local only = where(275586)
+	check(only:find("Sold by Aendel Windspear", 1, true) and notes(275586) == "",
+		"an entry of neither ForeverDB nor the Classic world has no note: " .. only .. " / " .. notes(275586))
 	local gear = where(14639)
 	local fradd, namdo = gear:find("Sold by Fradd Swiftgear", 1, true), gear:find("Sold by Namdo Bizzfizzle[^\n]*Classic data%)")
 	check(fradd and namdo and fradd < namdo, "vendors seen on this client first, the others marked: " .. gear)

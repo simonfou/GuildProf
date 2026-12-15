@@ -9,6 +9,29 @@ local _, ns = ...
 -- classic-db, GPL-3.0) until players confirm them on this client.
 -- Vendors, creatures, quests and containers the two lack come from QuestieDB
 -- 1.1.14 (github.com/Questie/QuestieDB, GPL-3.0).
+-- Vendors, creatures and containers the others lack come from
+-- AllTheThings 5.5.5 (github.com/ATTWoWAddon/AllTheThings), under its license:
+--   MIT License
+--
+--   Copyright (c) 2026 AllTheThings WoW Addon
+--
+--   Permission is hereby granted, free of charge, to any person obtaining a copy
+--   of this software and associated documentation files (the "Software"), to deal
+--   in the Software without restriction, including without limitation the rights
+--   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+--   copies of the Software, and to permit persons to whom the Software is
+--   furnished to do so, subject to the following conditions:
+--
+--   The above copyright notice and this permission notice shall be included in all
+--   copies or substantial portions of the Software.
+--
+--   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+--   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+--   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+--   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+--   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+--   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+--   SOFTWARE.
 -- 168 sales seen in game by players of this client are counted in.
 -- A place is an instance name, a UI map ID, a world point { continent, x, y }
 -- whose zone the client names, or false. A reputation is { faction name,
@@ -348,7 +371,7 @@ ns.RecipeSources = {
 	[12231] = { v = { { 734, "Corporal Bluth", { 0, -11296, -201 }, "A", false, false, false }, { 1148, "Nerrist", { 0, -12412, 134 }, "H", false, false, false }, { 12245, "Vendor-Tron 1000", { 1, -693, 1522 }, false, false, false, false } }, s = 3 },
 	[12232] = { v = { { 989, "Banalash", { 0, -10487, -3250 }, "H", false, false, false }, { 9636, "Kireena", { 1, -1153, 1942 }, "H", false, false, false }, { 4879, "Ogg'marr", { 1, -3117, -2902 }, "H", false, false, false }, { 12245, "Vendor-Tron 1000", { 1, -693, 1522 }, false, false, false, false } }, s = 3 },
 	[12233] = { v = { { 4897, "Helenia Olden", { 1, -3835, -4463 }, "A", false, false, false }, { 8150, "Janet Hommers", { 1, 255, 1258 }, "A", false, false, false }, { 12246, "Super-Seller 680", { 1, -1927, 2413 }, false, false, false, false } }, s = 3 },
-	[12239] = { v = { { 12246, "Super-Seller 680", { 1, -1927, 2413 }, false, true, false, false }, { 4897, "Helenia Olden", { 1, -3835, -4463 }, "A", false, false, false, true }, { 4879, "Ogg'marr", { 1, -3117, -2902 }, "H", false, false, false, true } }, s = 3 },
+	[12239] = { v = { { 12246, "Super-Seller 680", { 1, -1927, 2413 }, false, true, false, false }, { 4897, "Helenia Olden", { 1, -3835, -4463 }, "A", false, false, false, true }, { 4879, "Ogg'marr", { 1, -3117, -2902 }, "H", false, false, false, true } }, d = { { 4323, "Searing Hatchling", 1445 } }, n = 1, s = 3 },
 	[12240] = { v = { { 8150, "Janet Hommers", { 1, 255, 1258 }, "A", false, false, false }, { 9636, "Kireena", { 1, -1153, 1942 }, "H", false, false, false }, { 12245, "Vendor-Tron 1000", { 1, -693, 1522 }, false, false, false, false } }, s = 3 },
 	[12261] = { d = { { 2377, "Torn Fin Tidehunter", { 0, -1051, -317 } }, { 740, "Adolescent Whelp", { 0, -10558, -2551 } }, { 7347, "Boneflayer Ghoul", "Razorfen Downs" }, { 2567, "Boulderfist Magus", { 0, -1982, -2775 } }, { 7078, "Cleft Scorpid", "Uldaman" }, { 7397, "Earthen Stonecarver", "Uldaman" }, { 4728, "Gritjaw Basilisk", { 1, -431, 1282 } }, { 4670, "Hatefury Rogue", { 1, -126, 848 } }, { 4641, "Magram Windchaser", { 1, -1751, 1116 } }, { 2783, "Marez Cowl", { 0, -1645, -1933 } }, { 5648, "Sandfury Shadowcaster", "Zul'Farrak" }, { 5650, "Sandfury Witch Doctor", "Zul'Farrak" }, { 4302, "Scarlet Champion", "Scarlet Monastery" }, { 4295, "Scarlet Myrmidon", "Scarlet Monastery" }, { 4292, "Scarlet Protector", "Scarlet Monastery" }, { 4300, "Scarlet Wizard", "Scarlet Monastery" }, { 667, "Skullsplitter Warrior", { 0, -12782, -716 } }, { 7857, "Southsea Dock Worker", { 1, -8079, -5338 } }, { 4855, "Stonevault Brawler", "Uldaman" }, { 4852, "Stonevault Oracle", "Uldaman" }, { 4851, "Stonevault Rockchewer", "Uldaman" }, { 2763, "Thenan", 1417 }, { 7348, "Thorn Eater Ghoul", "Razorfen Downs" }, { 7022, "Venomlash Scorpid", "Uldaman" }, { 7329, "Withered Quilguard", "Razorfen Downs" }, { 5251, "Woodpaw Trapper", { 1, -4852, 450 } } }, n = 26 },
 	[12682] = { d = { { 257885, "Krol'dok Centurion", false } }, n = 1, w = { 48, 60 }, s = 3 },
@@ -532,7 +555,7 @@ ns.RecipeSources = {
 	[15755] = { w = { 52, 61 }, s = 3 },
 	[15756] = { v = { { 12941, "Jase Farlane", { 0, 2314, -5305 }, false, false, false, false } }, s = 3 },
 	[15757] = { w = { 52, 61 }, s = 3 },
-	[15758] = { v = { { 12959, "Nergal", { 1, -6157, -1068 }, false, true, false, false } }, s = 3 },
+	[15758] = { v = { { 12959, "Nergal", { 1, -6157, -1068 }, false, true, false, false } }, d = { { 6498, "Devilsaur", 1449 } }, n = 1, s = 3 },
 	[15759] = { v = { { 9499, "Plugger Spazzring", "Blackrock Depths", false, true, false, false } } },
 	[15760] = { d = { { 2644, "Vilebranch Hideskinner", { 0, -435, -4054 } } }, n = 1, s = 3 },
 	[15761] = { d = { { 7441, "Winterfall Totemic", { 1, 6790, -2671 } } }, n = 1, s = 3 },
@@ -618,6 +641,7 @@ ns.RecipeSources = {
 	[17724] = { o = { { "Smokywood Pastures Special Gift", false } } },
 	[17725] = { o = { { "Smokywood Pastures Special Gift", false } } },
 	[18046] = { v = { { 8125, "Dirge Quikcleave", { 1, -7168, -3850 }, false, false, false, false }, { 7733, "Innkeeper Fizzgrimble", { 1, -7159, -3842 }, false, false, false, false }, { 255894, "Innkeeper Zizplink", 2548, false, false, false, false }, { 4782, "Truk Wildbeard", { 0, 381, -2128 }, "A", false, false, false } }, s = 3 },
+	[18235] = { o = { { "Schematic: Field Repair Bot 74A", false } }, s = 4 },
 	[18239] = { v = { { 2699, "Rikqiz", { 0, -14404, 403 }, false, true, false, false } }, s = 3 },
 	[18252] = { d = { { 12056, "Baron Geddon", "Molten Core" }, { 12057, "Garr", "Molten Core" }, { 12259, "Gehennas", "Molten Core" }, { 11988, "Golemagg the Incinerator", "Molten Core" }, { 12118, "Lucifron", "Molten Core" }, { 11982, "Magmadar", "Molten Core" }, { 12264, "Shazzrah", "Molten Core" } }, n = 7, s = 3 },
 	[18257] = { d = { { 12056, "Baron Geddon", "Molten Core" }, { 12057, "Garr", "Molten Core" }, { 12259, "Gehennas", "Molten Core" }, { 11988, "Golemagg the Incinerator", "Molten Core" }, { 12118, "Lucifron", "Molten Core" }, { 11982, "Magmadar", "Molten Core" }, { 12264, "Shazzrah", "Molten Core" } }, n = 7, s = 3 },
@@ -1166,6 +1190,8 @@ ns.RecipeSources = {
 	[251466] = { v = { { 248197, "Gor'mak", 1413, "H", false, false, "90 Merchant's Favor" }, { 256730, "Stondry Darkhammer", 1433, "A", false, false, "90 Merchant's Favor" } }, s = 2 },
 	[251467] = { d = { { 8893, "Anvilrage Soldier", "Blackrock Depths" } }, n = 1, s = 2 },
 	[251468] = { v = { { 266901, "Pexmit", 2482, false, false, false, false } }, s = 4 },
+	[251469] = { v = { { 11557, "Meilosh", 1448, false, false, false, false } }, s = 4 },
+	[251470] = { v = { { 11557, "Meilosh", 1448, false, false, false, false } }, s = 4 },
 	[251471] = { v = { { 248197, "Gor'mak", 1413, "H", false, false, "120 Merchant's Favor" }, { 256730, "Stondry Darkhammer", 1433, "A", false, false, "120 Merchant's Favor" } }, s = 2 },
 	[251526] = { d = { { 430, "Redridge Mystic", { 0, -8993, -2180 } }, { 505, "Greater Tarantula", { 0, -9183, -2711 } }, { 547, "Great Goretusk", { 0, -9613, -1965 } } }, n = 3, s = 2 },
 	[252761] = { v = { { 258306, "Granny Finespindle", 1455, "A", false, false, false } }, t = 1, s = 2 },
@@ -1478,7 +1504,7 @@ ns.RecipeSources = {
 	[254138] = { d = { { 1795, "Searing Ghoul", 1422 } }, n = 1, s = 4 },
 	[254140] = { d = { { 10417, "Venom Belcher", "Stratholme" } }, n = 1, s = 2 },
 	[254681] = { d = { { 4658, "Maraudine Stormer", 1443 } }, n = 1, s = 4 },
-	[254682] = { v = { { 253139, "Gorhak", 1443, false, false, false, false } }, s = 4 },
+	[254682] = { v = { { 253139, "Gorhak", 1443, false, false, false, false }, { 253140, "Molkar", 1443, false, false, false, false } }, s = 4 },
 	[254684] = { d = { { 4334, "Firemane Flamecaller", 1445 } }, n = 1, s = 4 },
 	[254685] = { d = { { 5856, "Glassweb Spider", 1427 } }, n = 1, s = 4 },
 	[254686] = { d = { { 5333, "Hatecrest Serpent Guard", 1444 } }, n = 1, s = 4 },
@@ -1641,6 +1667,18 @@ ns.RecipeSources = {
 	[275583] = { v = { { 15179, "Mishta", 1451, false, false, { "Cenarion Circle", false }, false } }, s = 2 },
 	[275584] = { v = { { 15179, "Mishta", 1451, false, false, { "Cenarion Circle", false }, false } }, s = 2 },
 	[275585] = { v = { { 15179, "Mishta", 1451, false, false, { "Cenarion Circle", false }, false } }, s = 2 },
+	[275586] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275587] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275588] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275589] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275590] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275591] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275592] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275593] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275594] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275595] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275596] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
+	[275597] = { v = { { 15293, "Aendel Windspear", 1451, false, false, false, false } }, s = 4 },
 	[275598] = { v = { { 15176, "Vargus", 1451, false, false, { "Cenarion Circle", false }, false } }, s = 2 },
 	[275599] = { v = { { 15176, "Vargus", 1451, false, false, { "Cenarion Circle", false }, false } }, s = 2 },
 	[275600] = { v = { { 15176, "Vargus", 1451, false, false, { "Cenarion Circle", false }, false } }, s = 2 },

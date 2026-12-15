@@ -143,7 +143,7 @@ Free Software Foundation. It comes without any warranty. See
 [LICENSE](LICENSE).
 
 The data on where recipe items are sold, dropped or taught
-(`GuildProf/Data/Sources.lua`) combines several sources, among them:
+(`GuildProf/Data/Sources.lua`) combines several sources:
 
 - Data from [ForeverDB.net](https://foreverdb.net), published under the
   GNU General Public License version 3 with this credit as an attribution
@@ -153,5 +153,11 @@ The data on where recipe items are sold, dropped or taught
   [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPL-3.0).
 - The [vmangos](https://github.com/vmangos/core) world database (GNU
   General Public License), for the Classic world.
+- [QuestieDB](https://github.com/Questie/QuestieDB) (GNU General Public
+  License version 3), for what the first two lack.
+- [All The Things](https://github.com/ATTWoWAddon/AllTheThings) (MIT
+  License, Copyright (c) 2026 AllTheThings WoW Addon), for what the
+  others lack. Its license notice is in the header of the data file.
+- The vendors guild members saw in game.
 
 Versions up to 1.2.3 were released under the MIT license.
