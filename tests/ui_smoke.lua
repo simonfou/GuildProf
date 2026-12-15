@@ -519,6 +519,21 @@ ok, err = pcall(function()
 	reagent:Click("LeftButton")
 	C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick = realInfo, realMod, realHandle
 	check(linked == "|Hitem:" .. reagent.item .. "|h[Item " .. reagent.item .. "]|h", "shift-click links the reagent: " .. tostring(linked))
+	-- Its tooltip says what a shift-click does.
+	local hints = {}
+	GameTooltip.AddLine = function(_, text) hints[#hints + 1] = text end
+	reagent._scripts.OnEnter(reagent)
+	GameTooltip.AddLine = nil
+	check(#hints == 1 and hints[1]:find("Shift-click", 1, true), "the reagent's tooltip explains the shift-click: " .. tostring(hints[1]))
+	-- No string of the window is defined twice: the later one would win.
+	local source = io.open("GuildProf/UI/Window.lua"):read("*a")
+	local strings = source:match("\nlocal L = (%b{})")
+	local seen = {}
+	for key in strings:gmatch("\n\t([%u_%d]+) = ") do
+		check(not seen[key], "string defined once: " .. key)
+		seen[key] = true
+	end
+	check(seen.SHIFT_HINT and seen.LINK_HINT, "the strings table was read")
 end)
 check(ok, "reagent link: " .. tostring(err))
 ns.Store.Remove("Erin Bags")

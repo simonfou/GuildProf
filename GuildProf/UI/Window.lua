@@ -31,7 +31,7 @@ local L = {
 	MORE = "+%s more",
 	NO_GUILD = "Not in a guild",
 	CRAFTER_HINT = "Click to whisper",
-	LINK_HINT = "Shift-click: link in chat, or search the auction house",
+	SHIFT_HINT = "Shift-click: link in chat, or search the auction house",
 	UNKNOWN_HEADER = "Not known in the guild (%s)",
 	UNKNOWN_HINT = "Recipes taught by an item that no member has learned. Click to fold or unfold",
 	TAUGHT_BY = "Taught by",
@@ -201,7 +201,7 @@ local function showRecipeTooltip(owner, id)
 	else
 		GameTooltip:SetSpellByID(id)
 	end
-	GameTooltip:AddLine(L.LINK_HINT, 0.6, 0.6, 0.6, true)
+	GameTooltip:AddLine(L.SHIFT_HINT, 0.6, 0.6, 0.6, true)
 	GameTooltip:Show()
 end
 
@@ -552,7 +552,7 @@ local function buildDetail(parent)
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:SetItemByID(self.item)
-			GameTooltip:AddLine(L.LINK_HINT, 0.6, 0.6, 0.6, true)
+			GameTooltip:AddLine(L.SHIFT_HINT, 0.6, 0.6, 0.6, true)
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", GameTooltip_Hide)
@@ -625,7 +625,7 @@ local function buildDetail(parent)
 	t:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetItemByID(self.item)
-		GameTooltip:AddLine(L.LINK_HINT, 0.6, 0.6, 0.6, true)
+		GameTooltip:AddLine(L.SHIFT_HINT, 0.6, 0.6, 0.6, true)
 		GameTooltip:Show()
 	end)
 	t:SetScript("OnLeave", GameTooltip_Hide)
