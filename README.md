@@ -89,8 +89,9 @@ their data.
   more times during the first minute and a half, and whenever they
   change: there is no need to open the profession windows. Opening one
   also rescans it.
-- **Sync now** (in the window) or `/gp sync` rescans and asks the guild
-  for updates right away.
+- `/gp sync` rescans and asks the guild for updates right away. Opening
+  the window also asks the guild when it was not asked in the last
+  minute.
 - `/gp status` shows the guild, the number of records, the last scan, the
   message counters, the roster read and the last removal of departed
   members, and the addon versions seen in the guild. `/gp scan` rescans,
@@ -102,7 +103,7 @@ their data.
   that member's next guild roster update. Nothing is removed while the
   roster looks incomplete, or when most records would go at once.
 - Two members who both missed a change while offline get it at the next
-  login or **Sync now** of either one.
+  login or `/gp sync` of either one.
 - Wishlists are shared between members on version 1.3.0 or later; an
   older copy ignores them.
 - The auction house search takes items only: shift-clicking a recipe

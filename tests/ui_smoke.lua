@@ -1180,7 +1180,7 @@ check(ok, "members' wishlists: " .. tostring(err))
 
 -- The left column fits the window: on the guild frame the window is
 -- shorter, and its entries move closer instead of running into the member
--- counts and the sync button below them.
+-- count below them.
 ok, err = pcall(function()
 	local entries = {}
 	for _, w in ipairs(created) do
@@ -1194,7 +1194,7 @@ ok, err = pcall(function()
 	for _, height in ipairs({ 500, 430, 400 }) do
 		GuildProfFrame:SetHeight(height)
 		ns.UI.Refresh()
-		check(bottom() <= height - 74, ("height %d: the last entry ends at %d"):format(height, bottom()))
+		check(bottom() <= height - 36, ("height %d: the last entry ends at %d"):format(height, bottom()))
 		for i = 2, #entries do
 			check(-entries[i]._point[3] >= -entries[i - 1]._point[3] + entries[i - 1]:GetHeight(), "entries do not overlap")
 		end
@@ -1460,7 +1460,7 @@ ok, err = pcall(function()
 		if l:find("version:", 1, true) then line = l end
 	end
 	check(line and line:find("older: Alice Smith (" .. tocVersion .. ")", 1, true), "status: " .. tostring(line))
-	check(GuildProfFrame.members:GetText():find("1 on an older version", 1, true), "older count under the professions")
+	check(not GuildProfFrame.members:GetText():find("older", 1, true), "no older-version count under the professions")
 end)
 check(ok, "versions: " .. tostring(err))
 

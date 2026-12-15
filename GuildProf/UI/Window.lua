@@ -70,8 +70,6 @@ local L = {
 	TAG_QUEST = "Quest",
 	TAG_CHEST = "Chest",
 	TAG_TRAINER = "Trainer",
-	SYNC = "Sync now",
-	SYNC_HINT = "Rescan own professions and ask the guild for updates",
 	MEMBERS = "%s members shared",
 	MEMBERS_HEADER = "%s: %s members",
 	RECIPES_HEADER = "Recipes (%s)",
@@ -87,7 +85,6 @@ local L = {
 	MEMBER_VERSION = "Addon %s",
 	MEMBER_OLD = "Older addon: %s",
 	OLD_VERSION = "before version announcements",
-	OLDER_COUNT = "%s on an older version",
 	OTHER = "Other",
 	REAGENT_HAVE = "%s x%s  %s(%s)|r",
 	SEND_HINT = "Checked: you send it with a work order.\nUnchecked: the crafter uses their own.",
@@ -1214,8 +1211,8 @@ end
 ---------------------------------------------------------------- professions
 
 -- Room the left column keeps free: the title above its entries, the
--- member counts and the sync button below them.
-local COLUMN_TOP, COLUMN_BOTTOM, COLUMN_GAP = 32, 74, 8
+-- member count below them.
+local COLUMN_TOP, COLUMN_BOTTOM, COLUMN_GAP = 32, 36, 8
 
 local function refreshProfessions()
 	-- The entries share the column's height: the window is shorter on the
@@ -1301,27 +1298,8 @@ local function build()
 		profButtons[i] = b
 	end
 
-	-- Rescan and sync on demand; held for a few seconds after a click so the
-	-- guild channel is not flooded.
-	local sync = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	sync:SetSize(160, 22)
-	sync:SetPoint("BOTTOMLEFT", 12, 12)
-	sync:SetText(L.SYNC)
-	sync:SetScript("OnClick", function(self)
-		self:Disable()
-		C_Timer.After(10, function() self:Enable() end)
-		ns.Scan.Basic()
-		ns.Sync.Hello()
-	end)
-	sync:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText(L.SYNC)
-		GameTooltip:AddLine(L.SYNC_HINT, 1, 1, 1, true)
-		GameTooltip:Show()
-	end)
-	sync:SetScript("OnLeave", GameTooltip_Hide)
 	frame.members = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	frame.members:SetPoint("BOTTOMLEFT", sync, "TOPLEFT", 4, 6)
+	frame.members:SetPoint("BOTTOMLEFT", 16, 16)
 
 	search = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
 	search:SetSize(320, 20)
@@ -1373,17 +1351,7 @@ function UI.Refresh()
 		selectedProf = selectedProf or ns.CRAFTING[1]
 	end
 	refreshProfessions()
-	local text = L.MEMBERS:format(#ns.Store.Owners())
-	local older = 0
-	for _, owner in ipairs(ns.Store.Owners()) do
-		if ns.Version and ns.Version.Outdated(owner) then
-			older = older + 1
-		end
-	end
-	if older > 0 then
-		text = text .. "\n|cffff9933" .. L.OLDER_COUNT:format(older) .. "|r"
-	end
-	frame.members:SetText(text)
+	frame.members:SetText(L.MEMBERS:format(#ns.Store.Owners()))
 	frame.members:SetJustifyH("LEFT")
 	refreshList()
 	refreshDetail()

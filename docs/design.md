@@ -231,9 +231,8 @@ increasing). Higher rev wins, so merging is order-independent.
   (`R`) and asks for the ones it lacks (`N`); the peer whispers them (`R`).
   When the peer had the newcomer's **own** record stale, the newcomer
   broadcasts it on GUILD instead, since the others likely have it stale too.
-- On demand: the **Sync now** button (and `/gp sync`) rescans the player's
-  professions and sends `H`; opening the window does the same when no sync
-  ran in the last 60 s.
+- On demand: `/gp sync` rescans the player's professions and sends `H`;
+  opening the window sends `H` when none was sent in the last 60 s.
 - Every protocol step is traced with its time in `GuildProfDB.diag.sync`
   (last 80 lines).
   Whispers outside instances are not throttled by the client.
