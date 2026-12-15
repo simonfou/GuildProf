@@ -322,7 +322,7 @@ First `/console scriptErrors 1`, then a full game restart for a first install; `
 | GP15 | Uncheck a reagent, then check one the bags lack, and order again | the unchecked one is listed under "Please use your own"; the lacking one is named in a red error and nothing is attached | confirmed |
 | GP16 | Unfold "Not known in the guild" of a profession, click a recipe | the item that teaches it and where to find it | confirmed |
 | GP17 | Click the star of a recipe nobody knows, open the Wishlist entry | the recipe under its profession, wanted by "You"; no star on a recipe a member knows | the star and the entry confirmed; the absence of a star not run |
-| GP18 | Hover the "Taught by" item of a wished recipe | the item's tooltip ends with "GuildProf: on the wishlist of you" | not run |
+| GP18 | Hover the item that teaches a wished recipe, in the window or at a merchant | the item's tooltip ends with "GuildProf: on the wishlist of you" | confirmed at a merchant |
 | GP19 | A group loot roll on an item that teaches a wished recipe | one line in the player's own chat naming the members who wish it | not run: whether Forever dungeons open group rolls is not known |
 | GP20 | Two members on a version with wishlists; one stars a recipe | the other sees it in the Wishlist entry and in the recipe's "Wanted by" | not run |
-| GP21 | Select a recipe nobody knows whose item is sold for Merchant's Favor | a vendor line with its zone named by the client and the price, then "Data from ForeverDB.net" | not run |
+| GP21 | Select a recipe nobody knows whose item is sold for Merchant's Favor | a vendor line with its zone named by the client and the price, then "Data from ForeverDB.net" | confirmed, with a vendor seen in game first and the other side's vendor greyed |
