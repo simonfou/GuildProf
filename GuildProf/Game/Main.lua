@@ -58,10 +58,9 @@ local function tocVersion()
 	end
 end
 
--- A guild member runs a newer version: said once per version and session.
-function ns.OnNewerVersion(v)
-	ns.Print(("|cffff9933version %s is out|r (installed: %s). |cffffffff/gp update|r shows the download link.")
-		:format(v, tostring(Version.mine)))
+-- A guild member runs a newer version: the window's count of older
+-- copies changes.
+function ns.OnNewerVersion()
 	ns.UI.RefreshSoon()
 end
 
@@ -321,8 +320,6 @@ SlashCmdList.GUILDPROF = function(msg)
 		if ns.unknownEvents then
 			ns.Print("events not registered:", ns.unknownEvents)
 		end
-	elseif cmd == "update" then
-		ns.UI.ShowLink()
 	elseif cmd == "sync" then
 		ns.Scan.Basic()
 		Sync.Hello()
@@ -335,6 +332,6 @@ SlashCmdList.GUILDPROF = function(msg)
 		ns.db.debug = not ns.db.debug
 		ns.Print("debug", ns.db.debug and "on" or "off")
 	else
-		ns.Print("/gp, /gp status, /gp sync, /gp scan, /gp update, /gp debug")
+		ns.Print("/gp, /gp status, /gp sync, /gp scan, /gp debug")
 	end
 end

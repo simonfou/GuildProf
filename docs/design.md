@@ -200,16 +200,17 @@ increasing). Higher rev wins, so merging is order-independent.
   coalesced over 2 s. Everyone online stores it. On GUILD a record is
   accepted only from its owner.
 - **Versions**: every `H` follows a `V<x.y.z>` (the TOC's `## Version`).
-  A player who hears a newer version says so once in chat and puts an
-  update row at the top of the window, which shows the download link
-  selected for copying. When an older copy's `V` arrives, one player on
-  the newest version answers with its own `V` after 1-5 s (suppressed when
-  another answer is heard first), so the older copy learns of the update
-  at login. An `H` without a `V` just before it comes from a copy older
+  When an older copy's `V` arrives, one player on the newest version
+  answers with its own `V` after 1-5 s (suppressed when another answer is
+  heard first), so every copy knows the newest version in the guild at
+  login. An `H` without a `V` just before it comes from a copy older
   than these announcements. Versions are kept per guild in the
-  SavedVariables: member tooltips and `/gp status` name the members on an
-  older copy. Copies without `V` drop it like any unknown message type,
-  so new message types stay compatible with older copies.
+  SavedVariables: the window counts the members on an older copy, member
+  tooltips and `/gp status` name them. The addon tells nobody to update
+  and shows no download link: the CurseForge app keeps installs current.
+  Copies up to 1.3.0 say in chat and at the top of their window that a
+  newer version is out. Copies without `V` drop it like any unknown
+  message type, so new message types stay compatible with older copies.
 - **Guild only**: the server delivers the GUILD channel to guild members
   only, and whispers are accepted only from players heard on it this
   session. Every sync starts there (the newcomer's `H`, the peer's `A`),
@@ -316,7 +317,7 @@ First `/console scriptErrors 1`, then a full game restart for a first install; `
 | GP9 | Two guild members with the addon | each sees the other's recipes | confirmed; sync felt slow, delays shortened since |
 | GP10 | `/reload`, then read `GuildProfDB.diag.basic` | per profession: `IsSpellKnown n, window n, both n` with matching counts | confirmed: 51/51/51, 24/24/24, 17/17/17, 1/1/1 |
 | GP11 | Open the guild frame | a GuildProf tab under the guild tabs; clicking it shows the window over the guild frame; Roster takes it back | confirmed |
-| GP12 | Two members on different versions; the newer one does `/reload` | the older one's chat says `version x.y.z is out`; the newer one's SavedVariables list the older one's version under `versions` | confirmed with 1.1.1 and 1.1.0 |
+| GP12 | Two members on different versions; the newer one does `/reload` | the newer one's SavedVariables list the older one's version under `versions`; an older one up to 1.3.0 says `version x.y.z is out` in chat | confirmed with 1.1.1 and 1.1.0 |
 | GP13 | No mailbox open: click a crafter's mail icon | a red error, nothing changes | confirmed |
 | GP14 | Mailbox open on the inbox, a recipe whose reagents the bags hold, one of them only in a stack larger than needed: click a crafter's mail icon | Send Mail tab shown; recipient, subject and body filled; every reagent attached with its exact count, the split one a moment after the others; the source stack keeps the rest | confirmed |
 | GP15 | Uncheck a reagent, then check one the bags lack, and order again | the unchecked one is listed under "Please use your own"; the lacking one is named in a red error and nothing is attached | confirmed |

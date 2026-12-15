@@ -9,7 +9,6 @@ local _, ns = ...
 local Version = {}
 ns.Version = Version
 
-Version.URL = "https://github.com/simonfou/GuildProf/releases/latest"
 Version.NONE = "" -- a copy older than the announcements
 
 local PAIR_WINDOW = 10 -- seconds between a sender's V and its H

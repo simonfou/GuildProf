@@ -18,7 +18,8 @@ Notes for working on GuildProf. Players need only the [README](../README.md).
   fixed cases and 3000 random bags. `lua-5.1 tests/ui_smoke.lua` runs the
   whole addon against a fake client: window, recipe order, guild frame
   tab, a spellbook that loads late, removal of departed members, the
-  update notice, a work order with fake bags and mailbox, reagent links.
+  versions seen in the guild, a work order with fake bags and mailbox,
+  reagent links.
 - Recipe data: `GuildProf/Data/Recipes.lua` is generated from the client's
   DB2 tables (SkillLine, SkillLineAbility, SpellEffect, SpellReagents,
   TradeSkillCategory) as CSV from wago.tools: recipes, their categories,

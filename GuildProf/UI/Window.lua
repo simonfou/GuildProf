@@ -13,8 +13,6 @@ local _, ns = ...
 -- by default when the bags hold enough); the mail icon of a crafter row
 -- prepares a mail to that crafter with the checked reagents.
 -- The window also opens from a tab on the guild frame, over its content.
--- When a guild member runs a newer version, the list starts with a row that
--- opens the download link, selected for copying.
 
 local Index = ns.Index
 local UI = {}
@@ -86,11 +84,6 @@ local L = {
 	CLEAR_HINT = "Click to show every recipe",
 	PROF_COUNTS = "%s members, %s recipes",
 	GUILD_TAB = "GuildProf: who crafts what",
-	UPDATE_ROW = "Version %s is out: click for the link",
-	UPDATE_HINT = "Installed: %s. Click to show the download link.",
-	LINK_TITLE = "GuildProf download",
-	LINK_HINT = "Ctrl+C copies the link; paste it in a web browser.",
-	LINK_STEPS = "Then replace the AddOns\\GuildProf folder and restart the game.",
 	MEMBER_VERSION = "Addon %s",
 	MEMBER_OLD = "Older addon: %s",
 	OLD_VERSION = "before version announcements",
@@ -143,7 +136,6 @@ local unknownOpen     -- true while the "not known in the guild" section is unfo
 local WISH = "wish"   -- selectedProf while the wishlist entry of the left column is open
 local docked          -- true while the window sits on the guild frame
 local guildTab
-local linkBox
 local provide = {}    -- recipeID -> item -> true/false: the player's own choice
 local counts = {}     -- item -> mailable count in the bags, read at each detail refresh
 
@@ -963,13 +955,9 @@ function UI.ToggleWish(id)
 end
 
 -- The middle column: a member section, then the recipes by category. Each
--- row is one of: update, header, member, note, category, recipe.
+-- row is one of: header, member, note, category, recipe.
 local function entries()
 	local list = {}
-	local Version = ns.Version
-	if Version and Version.newest then
-		list[#list + 1] = { kind = "update", text = L.UPDATE_ROW:format(Version.newest) }
-	end
 	if not selectedProf then
 		return list
 	end
@@ -1067,11 +1055,6 @@ local function rowEnter(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(L.FOLD_HINT)
 		GameTooltip:Show()
-	elseif e.kind == "update" then
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText(e.text)
-		GameTooltip:AddLine(L.UPDATE_HINT:format(tostring(ns.Version.mine)), 1, 1, 1, true)
-		GameTooltip:Show()
 	elseif e.kind == "header" and e.key == "unknown" then
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText(L.UNKNOWN_HINT, 1, 0.82, 0, 1, true)
@@ -1098,9 +1081,6 @@ local function rowClick(self, button)
 			return
 		end
 		filterOwner = filterOwner ~= e.m.owner and e.m.owner or nil
-	elseif e.kind == "update" then
-		UI.ShowLink()
-		return
 	elseif e.kind == "category" then
 		catFolded[e.key] = not catFolded[e.key] or nil
 	elseif e.kind == "header" then
@@ -1194,10 +1174,6 @@ local function refreshList()
 			r.text:SetFontObject("GameFontNormal")
 			r.text:SetTextColor(1, 0.82, 0)
 			r.count:SetText("|cffaaaaaa" .. e.count .. "|r")
-		elseif e.kind == "update" then
-			setRowText(r, 4, e.text)
-			r.text:SetFontObject("GameFontNormal")
-			r.text:SetTextColor(1, 0.6, 0.2)
 		elseif e.kind == "note" then
 			setRowText(r, 16, e.text)
 			r.text:SetFontObject("GameFontNormalSmall")
@@ -1458,51 +1434,6 @@ function UI.Toggle()
 		return
 	end
 	frame:SetShown(not frame:IsShown())
-end
-
--- A box over the window with the download link selected: the game cannot
--- open a browser, so the player copies the link out.
-function UI.ShowLink()
-	if not frame then
-		build()
-	end
-	if not frame:IsShown() then
-		frame:Show()
-	end
-	local url = ns.Version.URL
-	if not linkBox then
-		linkBox = CreateFrame("Frame", nil, frame, "BasicFrameTemplateWithInset")
-		linkBox:SetSize(380, 120)
-		linkBox:SetPoint("CENTER")
-		linkBox:SetFrameLevel(frame:GetFrameLevel() + 20)
-		linkBox:EnableMouse(true)
-		linkBox.TitleText:SetText(L.LINK_TITLE)
-		local hint = linkBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		hint:SetPoint("TOP", 0, -32)
-		hint:SetText(L.LINK_HINT)
-		local edit = CreateFrame("EditBox", nil, linkBox, "InputBoxTemplate")
-		edit:SetSize(340, 20)
-		edit:SetPoint("TOP", hint, "BOTTOM", 0, -8)
-		edit:SetAutoFocus(false)
-		-- Read-only: any typing puts the link back.
-		edit:SetScript("OnTextChanged", function(self)
-			if self:GetText() ~= url then
-				self:SetText(url)
-				self:HighlightText()
-			end
-		end)
-		edit:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
-		edit:SetScript("OnEscapePressed", function() linkBox:Hide() end)
-		edit:SetScript("OnEnterPressed", function() linkBox:Hide() end)
-		local steps = linkBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-		steps:SetPoint("TOP", edit, "BOTTOM", 0, -8)
-		steps:SetText(L.LINK_STEPS)
-		linkBox.edit = edit
-	end
-	linkBox.edit:SetText(url)
-	linkBox:Show()
-	linkBox.edit:SetFocus()
-	linkBox.edit:HighlightText()
 end
 
 ---------------------------------------------------------------- guild frame tab

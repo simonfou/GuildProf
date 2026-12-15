@@ -37,9 +37,7 @@ it up to date. To install by hand:
 
 **Update** (the CurseForge app does this on its own): delete the old
 `AddOns\GuildProf` folder, then repeat steps 1, 3 and 4. Shared data is
-kept in the game's `WTF` folder and survives updates. When a guild
-member runs a newer version, GuildProf says so in chat and at the top of
-its window; `/gp update` shows the download link, ready to copy.
+kept in the game's `WTF` folder and survives updates.
 
 **Requirements**: every guild member who wants to share runs the addon.
 Forever trial accounts cannot send addon messages, so they cannot share
@@ -95,9 +93,8 @@ their data.
   for updates right away.
 - `/gp status` shows the guild, the number of records, the last scan, the
   message counters, the roster read and the last removal of departed
-  members, and the addon versions seen in the guild. `/gp update` shows
-  the download link. `/gp scan` rescans, `/gp debug` toggles debug
-  output.
+  members, and the addon versions seen in the guild. `/gp scan` rescans,
+  `/gp debug` toggles debug output.
 
 ## Known limits
 

@@ -533,7 +533,7 @@ ok, err = pcall(function()
 		check(not seen[key], "string defined once: " .. key)
 		seen[key] = true
 	end
-	check(seen.SHIFT_HINT and seen.LINK_HINT, "the strings table was read")
+	check(seen.SHIFT_HINT and seen.TAUGHT_BY, "the strings table was read")
 end)
 check(ok, "reagent link: " .. tostring(err))
 ns.Store.Remove("Erin Bags")
@@ -947,7 +947,7 @@ ok, err = pcall(function()
 		elseif e and e.kind == "recipe" then
 			under[e.id] = current
 		elseif e then
-			check(e.kind == "update", "only groups and recipes in the wishlist entry: " .. e.kind)
+			check(false, "only groups and recipes in the wishlist entry: " .. e.kind)
 		end
 	end
 	check(table.concat(groups, ",") == "Blacksmithing:1,Tailoring:2", "one group per profession, in the column's order: " .. table.concat(groups, ","))
@@ -1428,8 +1428,8 @@ ok, err = pcall(function()
 end)
 check(ok, "scans: " .. tostring(err))
 
--- Versions: a member's newer V puts an update row at the top of the list;
--- clicking it shows the download link, selected and read-only.
+-- Versions: a member's newer V is noted and counts the older copies; the
+-- addon says nothing in chat, adds no row and shows no link.
 ok, err = pcall(function()
 	check(ns.Version.mine == tocVersion, "version read from the TOC (" .. tostring(ns.Version.mine) .. ")")
 	local realPrint, out = print, {}
@@ -1439,28 +1439,20 @@ ok, err = pcall(function()
 	runTimers(clock + 1)
 	print = realPrint
 	check(ns.Version.newest == "9.0.0", "newer version noted")
-	check(#out == 1 and out[1]:find("/gp update", 1, true), "said once in chat: " .. tostring(out[1]))
-	local update
+	check(#out == 0, "nothing said in chat: " .. tostring(out[1]))
 	for _, r in ipairs(rows()) do
-		if r:IsShown() and r.entry.kind == "update" then update = r end
+		check(not r:IsShown() or r.entry.kind ~= "update", "no update row in the list")
 	end
-	check(update ~= nil and update.entry == rows()[1].entry, "update row first in the list")
-	update._scripts.OnEnter(update)
-	update:Click("LeftButton")
-	local edit
 	for _, w in ipairs(created) do
-		if w._kind == "EditBox" and w._text == ns.Version.URL then edit = w end
+		check(not (w._kind == "EditBox" and type(w._text) == "string" and w._text:find("http", 1, true)), "no link shown: " .. tostring(w._text))
 	end
-	check(edit ~= nil, "link box shows the download link")
-	edit:SetText("typed over")
-	edit._scripts.OnTextChanged(edit)
-	check(edit:GetText() == ns.Version.URL, "the link cannot be edited away")
 	for _, r in ipairs(rows()) do
 		if r:IsShown() and r.entry.kind == "member" then r._scripts.OnEnter(r) end
 	end
 	out = {}
 	print = function(...) out[#out + 1] = table.concat({ ... }, " ") end
 	SlashCmdList.GUILDPROF("update")
+	check(#out == 1 and not out[1]:find("update", 1, true), "/gp update is no command: the usage line, without it: " .. tostring(out[1]))
 	SlashCmdList.GUILDPROF("status")
 	print = realPrint
 	local line
