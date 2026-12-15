@@ -15,7 +15,7 @@ ns.Wishes = Wishes
 local L = {
 	FULL = "The wishlist holds %s recipes at most.",
 	LEARNED = "%s is now known in the guild: removed from your wishlist.",
-	WANTED = "GuildProf: on the wishlist of %s",
+	WANTED = "GuildProf wishlist: %s",
 	ROLL = "%s is on the wishlist of %s.",
 	YOU = "you",
 }
@@ -146,13 +146,18 @@ local function wishers(item)
 	return #others > 0 and table.concat(others, ", ") or nil
 end
 
+local STAR = "|A:auctionhouse-icon-favorite:14:14|a "
+
 local function onItemTooltip(tooltip, data)
 	if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then
 		return
 	end
 	local who = wishers(data and plain(data.id))
 	if who then
-		tooltip:AddLine(L.WANTED:format(who), 0.4, 0.8, 1, true)
+		-- Set apart from the lines above, with the window's star, in a
+		-- colour no item tooltip uses.
+		tooltip:AddLine(" ")
+		tooltip:AddLine(STAR .. L.WANTED:format(who), 1, 0.55, 0.1, true)
 	end
 end
 

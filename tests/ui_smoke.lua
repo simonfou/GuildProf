@@ -1117,7 +1117,8 @@ ok, err = pcall(function()
 	local post = tooltipPostCall[Enum.TooltipDataType.Item]
 	check(post ~= nil, "an item tooltip post-call is registered")
 	post(GameTooltip, { id = 254681 })
-	check(#lines == 1 and lines[1] == "GuildProf: on the wishlist of you, " .. other, "the tooltip line: " .. tostring(lines[1]))
+	check(#lines == 2 and lines[1] == " " and lines[2] == "|A:auctionhouse-icon-favorite:14:14|a GuildProf wishlist: you, " .. other,
+		"the tooltip line, starred and set apart: " .. tostring(lines[2]))
 	post(GameTooltip, { id = 2589 })
 	local another = newWidget("GameTooltip")
 	another.AddLine = GameTooltip.AddLine
@@ -1125,7 +1126,7 @@ ok, err = pcall(function()
 	issecretvalue = function(v) return v == 254681 end
 	post(GameTooltip, { id = 254681 })
 	issecretvalue = nil
-	check(#lines == 1, "no line for another item, another tooltip or a secret ID (" .. #lines .. ")")
+	check(#lines == 2, "no line for another item, another tooltip or a secret ID (" .. #lines .. ")")
 	GameTooltip.AddLine = nil
 
 	-- A loot roll on that item: one chat line; none for another item.
