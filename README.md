@@ -117,6 +117,9 @@ their data.
   button, not with Escape.
 - The auction house search takes items only: shift-clicking a recipe
   that creates no item (an enchantment, for example) does nothing there.
+  The search starts at once, and the auction house's search box stays as
+  it was: a click on a column title sorts the last search made from that
+  box, not this one.
 
 ## How sharing works
 
