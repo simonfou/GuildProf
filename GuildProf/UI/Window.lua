@@ -30,6 +30,7 @@ local L = {
 	NO_GUILD = "Not in a guild",
 	CRAFTER_HINT = "Click to whisper",
 	SHIFT_HINT = "Shift-click: link in chat, or search the auction house",
+	SEARCH_BEHIND = "auction house searched for %s: click Back there to see the results.",
 	UNKNOWN_HEADER = "Not known in the guild (%s)",
 	UNKNOWN_HINT = "Recipes taught by an item that no member has learned. Click to fold or unfold",
 	TAUGHT_BY = "Taught by",
@@ -196,8 +197,8 @@ local function showRecipeTooltip(owner, id)
 	GameTooltip:Show()
 end
 
--- A modified click on an item: the client inserts the link into the open
--- chat box, or with the auction house open, searches for the item.
+-- A modified click on an item: its link goes into the open chat box, or with
+-- the auction house open, the item is searched there.
 local function itemLink(item)
 	local link = select(2, C_Item.GetItemInfo(item))
 	if not link then
@@ -228,10 +229,54 @@ local function dressingRoom()
 	return DressUpFrame
 end
 
+-- The boxes that get a shift-clicked link before the auction house does
+-- (the client's ChatFrameUtil.InsertLink).
+local function typingLink()
+	return ChatFrameUtil.GetActiveWindow() ~= nil
+		or (MacroFrameText ~= nil and MacroFrameText:HasFocus())
+		or (CommunitiesFrame ~= nil and CommunitiesFrame.ChatEditBox:HasFocus())
+end
+
+-- Searches the open auction house, with the filters and the sorting the
+-- player set there. The client's own link handler would write the name in
+-- its search box instead. If that text keeps the addon's taint (seen in a
+-- replay of the client's code, not confirmed in game), the search that reads
+-- it taints the auction house, then the bags and the bank, and the client
+-- refuses what is used from a bag, the Hearthstone included. So nothing here
+-- may write to the client's frames; they take the results from an event,
+-- which is clean.
+local function searchAuctions(link)
+	local ah = AuctionHouseFrame
+	local behind = ah.ItemBuyFrame:IsVisible() or ah.CommoditiesBuyFrame:IsVisible()
+	local name = C_Item.GetItemInfo(link)
+	if not name or not (behind or ah.BrowseResultsFrame:IsVisible()) then
+		return false
+	end
+	local minLevel, maxLevel = ah.SearchBar:GetLevelFilterRange()
+	local filters = ah.SearchBar.FilterButton:CalculateFiltersArray()
+	local classes, implied = ah.CategoriesList:GetCategoryFilterData()
+	filters[#filters + 1] = implied
+	C_AuctionHouse.SendBrowseQuery({
+		searchString = name,
+		minLevel = minLevel,
+		maxLevel = maxLevel,
+		filters = filters,
+		itemClassFilters = classes,
+		sorts = ah:GetSortsForContext(ah:GetCategorySearchContext()),
+	})
+	if behind then
+		ns.Print(L.SEARCH_BEHIND:format(name))
+	end
+	return true
+end
+
 -- In combat the client refuses an addon's click that opens the dressing room
 -- (ShowUIPanel), but not a plain Show, and it does not try to open one that
 -- is already shown. `item` is 0 for a link that is no item.
 local function clickLink(link, item)
+	if IsModifiedClick("CHATLINK") and item > 0 and AuctionHouseFrame and AuctionHouseFrame:IsVisible() and not typingLink() then
+		return searchAuctions(link)
+	end
 	if InCombatLockdown() and IsModifiedClick("DRESSUP") and item > 0 and previews(link, item) then
 		dressingRoom():Show()
 	end

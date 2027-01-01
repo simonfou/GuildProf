@@ -198,10 +198,45 @@ SideDressUpFrame = newWidget("Frame")
 SideDressUpFrame.parentFrame = newWidget("Frame")
 local modifier -- the modified click the player holds: "CHATLINK" or "DRESSUP"
 IsModifiedClick = function(action) return action == modifier end
--- Ctrl-click previews gear, companions and mounts, in the side dressing room
--- while its window is open, and does nothing else (DressUpFrames.lua).
+
+-- The auction house: what it shows and the searches it was sent.
+AuctionHouseFrame = newWidget("Frame")
+AuctionHouseFrame.SearchBar = newWidget("Frame")
+AuctionHouseFrame.SearchBar.SearchBox = newWidget("EditBox")
+AuctionHouseFrame.SearchBar.FilterButton = newWidget("Button")
+AuctionHouseFrame.CategoriesList = newWidget("Frame")
+local AUCTION_VIEWS = { "BrowseResultsFrame", "ItemBuyFrame", "CommoditiesBuyFrame", "WoWTokenResults", "ItemSellFrame" }
+for _, name in ipairs(AUCTION_VIEWS) do AuctionHouseFrame[name] = newWidget("Frame") end
+local function auctionView(view) -- nil closes it
+	AuctionHouseFrame:SetShown(view ~= nil)
+	for _, name in ipairs(AUCTION_VIEWS) do AuctionHouseFrame[name]:SetShown(name == view) end
+end
+auctionView(nil)
+local searches = {}
+C_AuctionHouse = { SendBrowseQuery = function(query)
+	assert(type(query.searchString) == "string" and type(query.sorts) == "table", "AuctionHouseBrowseQuery")
+	searches[#searches + 1] = query
+end }
+
+-- The client's own click: a shift-clicked link goes to the open chat box,
+-- else its item's name to the search box of an auction house that shows
+-- something to buy (ChatFrameUtil.InsertLink); Ctrl-click previews gear,
+-- companions and mounts, in the side dressing room while its window is
+-- open (DressUpFrames.lua).
+local chatBox = newWidget("EditBox")
+chatBox:Hide()
 local previewed
 HandleModifiedItemClick = function(link)
+	if modifier == "CHATLINK" then
+		if chatBox:IsShown() then
+			chatBox:SetText(chatBox:GetText() .. link)
+			return true
+		end
+		if AuctionHouseFrame:IsVisible() and not AuctionHouseFrame.ItemSellFrame:IsShown() and link:find("item:", 1, true) then
+			AuctionHouseFrame.SearchBar.SearchBox:SetText(C_Item.GetItemInfo(link))
+			return true
+		end
+	end
 	local id = tonumber(link:match("|Hitem:(%d+)"))
 	if modifier == "DRESSUP" and id and (DRESSABLE[id] or COMPANION[id]) then
 		ShowUIPanel(SideDressUpFrame.parentFrame:IsShown() and SideDressUpFrame or DressUpFrame)
@@ -217,7 +252,10 @@ C_PetJournal = { GetPetInfoByItemID = function(id)
 end }
 C_MountJournal = { GetMountFromItem = function() return nil end }
 local whispered
-ChatFrameUtil = { SendTell = function(name) whispered = name end }
+ChatFrameUtil = {
+	SendTell = function(name) whispered = name end,
+	GetActiveWindow = function() return chatBox:IsShown() and chatBox or nil end,
+}
 hooksecurefunc = function(t, name, fn)
 	local old = t[name]
 	t[name] = function(...) local r = old(...) fn(...) return r end
@@ -549,27 +587,68 @@ ok, err = pcall(function()
 end)
 check(ok, "recipe order: " .. tostring(err))
 
--- Shift-click on a reagent: its item link goes to the client's handler
--- (chat box, or the auction house search). A plain click links nothing.
+-- Shift-click on a reagent links it in the open chat box, or with the auction
+-- house open, searches for it there. The player's ask: the Hearthstone works
+-- with GuildProf on. Text an addon writes in the client's search box made the
+-- client refuse it, so the search must leave that box alone.
 ok, err = pcall(function()
 	local reagent
 	for _, w in ipairs(created) do
 		if rawget(w, "check") and rawget(w, "item") and w:IsShown() then reagent = w break end
 	end
 	check(reagent ~= nil, "a reagent row is shown")
-	local realInfo, realMod, realHandle = C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick
-	local linked
-	C_Item.GetItemInfo = function(id) return "Item " .. id, "|Hitem:" .. id .. "|h[Item " .. id .. "]|h" end
-	HandleModifiedItemClick = function(link)
-		if IsModifiedClick("CHATLINK") then linked = link return true end
-		return false
+	local realInfo, realPrint = C_Item.GetItemInfo, print
+	local said = {}
+	C_Item.GetItemInfo = function(item)
+		local id = tonumber(item) or item:match("item:(%d+)")
+		return "Item " .. id, "|Hitem:" .. id .. "|h[Item " .. id .. "]|h"
 	end
-	reagent:Click("LeftButton")
-	check(linked == nil, "a plain click links nothing")
-	IsModifiedClick = function(what) return what == "CHATLINK" end
-	reagent:Click("LeftButton")
-	C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick = realInfo, realMod, realHandle
-	check(linked == "|Hitem:" .. reagent.item .. "|h[Item " .. reagent.item .. "]|h", "shift-click links the reagent: " .. tostring(linked))
+	local function click(held)
+		searches, said, modifier = {}, {}, held
+		print = function(...) said[#said + 1] = table.concat({ ... }, " ") end
+		reagent:Click("LeftButton")
+		print, modifier = realPrint, nil
+	end
+	local ah = AuctionHouseFrame
+	ah.SearchBar.GetLevelFilterRange = function() return 20, 40 end
+	ah.SearchBar.FilterButton.CalculateFiltersArray = function() return { 7 } end
+	ah.CategoriesList.GetCategoryFilterData = function() return { { classID = 7 } }, 2 end
+	ah.GetCategorySearchContext = function() return 3 end
+	ah.GetSortsForContext = function(_, context) return { { sortOrder = context, reverseSort = true } } end
+
+	chatBox:Show()
+	click()
+	check(chatBox:GetText() == "", "a plain click links nothing")
+	click("CHATLINK")
+	check(chatBox:GetText() == "|Hitem:" .. reagent.item .. "|h[Item " .. reagent.item .. "]|h", "shift-click links the reagent: " .. chatBox:GetText())
+	auctionView("BrowseResultsFrame")
+	click("CHATLINK")
+	check(#searches == 0, "an open chat box gets the link before the auction house")
+	chatBox:Hide()
+	chatBox:SetText("")
+
+	click()
+	check(#searches == 0, "a plain click searches nothing")
+	click("CHATLINK")
+	local q = searches[1]
+	check(#searches == 1 and q.searchString == "Item " .. reagent.item, "shift-click searches the auction house: " .. tostring(q and q.searchString))
+	check(q and q.minLevel == 20 and q.maxLevel == 40 and table.concat(q.filters, " ") == "7 2" and q.itemClassFilters[1].classID == 7
+		and q.sorts[1].sortOrder == 3 and q.sorts[1].reverseSort, "with the filters and the sorting the player set there")
+	check(#said == 0, "nothing said when the results show: " .. tostring(said[1]))
+	for _, view in ipairs({ "ItemBuyFrame", "CommoditiesBuyFrame" }) do
+		auctionView(view)
+		click("CHATLINK")
+		check(#searches == 1 and #said == 1 and said[1]:find("Back", 1, true), view .. ": searches, and says where the results are: " .. tostring(said[1]))
+	end
+	for _, view in ipairs({ "WoWTokenResults", "ItemSellFrame" }) do
+		auctionView(view)
+		click("CHATLINK")
+		check(#searches == 0, view .. ": no search, its results would not show")
+	end
+	check(ah.SearchBar.SearchBox:GetText() == "", "nothing written in the client's search box: " .. ah.SearchBar.SearchBox:GetText())
+	auctionView(nil)
+	C_Item.GetItemInfo = realInfo
+
 	-- Its tooltip says what a shift-click does.
 	local hints = {}
 	GameTooltip.AddLine = function(_, text) hints[#hints + 1] = text end

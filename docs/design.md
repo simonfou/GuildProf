@@ -27,7 +27,10 @@ Three columns:
      without a category last, under Other), with a search box (recipe or
      item name) and the number of crafters per row. Click a category to
      fold it; a search shows every match, folded or not. Hover: the
-     item's tooltip (the spell's for enchants). Shift-click: link in chat.
+     item's tooltip (the spell's for enchants). Shift-click: link in chat,
+     or search the open auction house. GuildProf sends that search itself
+     and writes nothing in the client's search box: text from an addon
+     there can end with the client refusing items used from a bag (GP29).
    - At the bottom, folded at first, **Not known in the guild**: the
      recipes taught by an item that no member has learned. Each row
      carries a star that puts the recipe on the player's wishlist.
@@ -428,3 +431,4 @@ First `/console scriptErrors 1`, then a full game restart for a first install; `
 | GP26 | In combat, open the window with `/gp` and click its X; do the same from the guild frame's GuildProf tab | both close; no "Interface action failed because of an AddOn" | not run |
 | GP27 | In combat, Ctrl-click the icon of a recipe that makes a piece of gear; close the dressing room with its X; do it again, then leave combat, use the bank and the dressing room as usual | the dressing room shows the character with the piece both times and closes; no blocked-action message during or after the fight | not run |
 | GP28 | In a boss fight, `/gp sync` and star a recipe; after the fight, check with a guildmate | the command says it waits; the guildmate sees the star without another sync | not run |
+| GP29 | With the auction house open, shift-click a reagent; click a result to see its auctions, shift-click another reagent, click Back. Close the auction house, open and close it again, open and close the bank, then use the Hearthstone from a bag | both searches show their item, the second after Back; the Hearthstone casts and no message names GuildProf | not run |
