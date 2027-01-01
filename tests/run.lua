@@ -118,6 +118,7 @@ local function newNode(name, root, modules)
 	env.C_ChatInfo = {
 		SendAddonMessage = function(prefix, text, kind, target)
 			if not node.online then return 12 end
+			if node.lockdown then return 11 end -- AddOnMessageLockdown, as in a boss fight
 			return deliver(name, text, kind, target)
 		end,
 	}
@@ -1207,6 +1208,44 @@ else
 	check(snapshot(new[4]) == snapshot(old[2]) and traffic.sent.sGUILD == 1 and not traffic.sent.tGUILD,
 		"a current copy among earlier ones syncs its records and waits for no answer about vendors")
 	print(("mixed versions, wishlists on both sides (3 earlier, 4 current): %d checks so far"):format(checks))
+end
+
+-- A boss fight blocks addon messages for minutes (the player's ask: every
+-- interaction works in combat): what a player does then reaches the guild
+-- when the fight ends.
+do
+	local a, b = nodes["Player1 Surname"], nodes["Player2 Surname"]
+	logout(a)
+	logout(b)
+	runUntil(clock + 5)
+	login(a)
+	login(b)
+	runUntil(clock + 60)
+	a.ns.Comm.stats.dropped = 0
+
+	-- A wish starred during the fight.
+	a.lockdown = true
+	a.ns.Sync.SetWish({ 2963, 2964 })
+	runUntil(clock + 120)
+	check(a.ns.Comm.Pending() > 0 and a.ns.Comm.stats.dropped == 0,
+		"a message the fight blocks is kept")
+	a.lockdown = false
+	runUntil(clock + 30)
+	local r = b.ns.Wish.Get(a.ns.me)
+	check(r and r.data == a.ns.Wish.Get(a.ns.me).data, "the wish reaches a guildmate after the fight")
+	check(a.ns.Comm.Pending() == 0, "nothing left waiting")
+
+	-- A sync asked for during the fight: a missed a change of b's.
+	logout(a)
+	b.ns.Sync.SetOwn(randomProfs())
+	runUntil(clock + 10)
+	a.online, a.lockdown = true, true
+	a.ns.Sync.Hello()
+	runUntil(clock + 120)
+	a.lockdown = false
+	runUntil(clock + 60)
+	check(a.ns.Store.Get(b.ns.me).rev == b.ns.Store.Get(b.ns.me).rev, "a sync asked for in the fight runs after it")
+	print(("boss fight lockdown: %d checks so far"):format(checks))
 end
 
 -- Last, since it renames a player for good: a learned form gives way to

@@ -95,6 +95,9 @@ their data.
 - `/gp sync` rescans and asks the guild for updates right away. Opening
   the window also asks the guild when it was not asked in the last
   minute.
+- The window, its close button and its item previews work in combat.
+  During a boss fight the game blocks addon messages: GuildProf keeps
+  what it has to send and sends it once the game allows it.
 - `/gp status` shows the guild, the number of records, the last scan, the
   message counters, the roster read and the last removal of departed
   members, and the addon versions seen in the guild. `/gp scan` rescans,
@@ -110,6 +113,8 @@ their data.
 - Wishlists are shared between members on version 1.3.0 or later; an
   older copy ignores them. The vendors seen in game are shared between
   members on version 1.4.0 or later.
+- In combat, a dressing room opened by Ctrl-click closes with its close
+  button, not with Escape.
 - The auction house search takes items only: shift-clicking a recipe
   that creates no item (an enchantment, for example) does nothing there.
 
