@@ -1018,20 +1018,30 @@ do
 		"a departed member's record is removed, its sightings stay known (" .. late.ns.Seen.Count() .. " sales)")
 end
 
--- 13. A guild where some players run an earlier release: its copies drop
--- the wishlist messages whole, the profession records sync as before in
--- both directions, and the wishlists sync among the current copies.
+-- 13 to 15. A guild where some players run an earlier release; which
+-- tables that release syncs decides the scenario.
 local oldCore = os.getenv("OLD_CORE")
-if not oldCore then
-	print("mixed versions: skipped (OLD_CORE not set)")
-elseif not io.open((oldCore:gsub("/*$", "/")) .. "Wish.lua") then
-	local root = oldCore:gsub("/*$", "/")
-	local OLD_MODULES = { "Codec", "Store", "Roster", "Version", "Comm", "Sync", "Index" }
-	local old, new, all = {}, {}, {}
-	for i = 1, 3 do
-		old[i] = newNode("Old" .. i .. " Copy", root, OLD_MODULES)
-		check(old[i].ns.Wish == nil, "the earlier release has no wishlist table")
+local oldRoot = oldCore and oldCore:gsub("/*$", "/")
+
+local function oldHas(module)
+	local file = io.open(oldRoot .. module .. ".lua")
+	if file then file:close() end
+	return file ~= nil
+end
+
+-- Three players on the earlier release and four on the current one log in
+-- one by one, each with professions.
+local function mixedGuild()
+	local modules = {}
+	for _, m in ipairs(MODULES) do
+		-- Only these two came after the first release; any other one missing
+		-- means a wrong OLD_CORE, which loadfile then reports.
+		if (m ~= "Wish" and m ~= "Seen") or oldHas(m) then
+			modules[#modules + 1] = m
+		end
 	end
+	local old, new, all = {}, {}, {}
+	for i = 1, 3 do old[i] = newNode("Old" .. i .. " Copy", oldRoot, modules) end
 	for i = 1, 4 do new[i] = newNode("New" .. i .. " Copy") end
 	for _, n in ipairs(old) do all[#all + 1] = n end
 	for _, n in ipairs(new) do all[#all + 1] = n end
@@ -1043,19 +1053,39 @@ elseif not io.open((oldCore:gsub("/*$", "/")) .. "Wish.lua") then
 		end)
 	end
 	runUntil(clock + #all * 20 + 120)
-	local function same(list, view)
-		local ref, n = view(list[1]), 0
-		for _, node in ipairs(list) do
-			if view(node) == ref then n = n + 1 end
-		end
-		return n
+	return old, new, all
+end
+
+-- How many of the players show the same view as the first one.
+local function same(list, view)
+	local ref, n = view(list[1]), 0
+	for _, node in ipairs(list) do
+		if view(node) == ref then n = n + 1 end
 	end
-	local function wishes(node)
+	return n
+end
+
+-- A view for same(): owners and revs of one replicated table.
+local function of(field)
+	return function(node)
 		local s = {}
-		for _, owner in ipairs(node.ns.Wish.Owners()) do
-			s[#s + 1] = owner .. "=" .. node.ns.Wish.Get(owner).rev
+		for _, owner in ipairs(node.ns[field].Owners()) do
+			s[#s + 1] = owner .. "=" .. node.ns[field].Get(owner).rev
 		end
 		return table.concat(s, " ")
+	end
+end
+
+if not oldCore then
+	print("mixed versions: skipped (OLD_CORE not set)")
+elseif not oldHas("Wish") then
+	-- 13. A release without wishlists: its copies drop those messages
+	-- whole, the profession records sync as before in both directions, and
+	-- the wishlists sync among the current copies.
+	local old, new, all = mixedGuild()
+	local wishes = of("Wish")
+	for _, n in ipairs(old) do
+		check(n.ns.Wish == nil, "the earlier release has no wishlist table")
 	end
 	check(same(all, snapshot) == 7 and #all[1].ns.Store.Owners() == 7,
 		("mixed versions: all 7 hold the 7 records (%d/7)"):format(same(all, snapshot)))
@@ -1118,45 +1148,15 @@ elseif not io.open((oldCore:gsub("/*$", "/")) .. "Wish.lua") then
 	check(snapshot(new[4]) == snapshot(old[2]) and not traffic.sent.aGUILD,
 		"a current copy among earlier ones syncs its records and waits for no wishlist answer")
 	print(("mixed versions (3 earlier, 4 current): %d checks so far"):format(checks))
-else
-	-- 14. Some players run a release with wishlists but without the vendors
-	-- seen: its copies drop those messages whole, records and wishlists
-	-- sync across both, the vendors among the current copies.
-	local root = oldCore:gsub("/*$", "/")
-	local OLD_MODULES = { "Codec", "Store", "Wish", "Roster", "Version", "Comm", "Sync", "Index" }
-	local old, new, all = {}, {}, {}
-	for i = 1, 3 do
-		old[i] = newNode("Old" .. i .. " Copy", root, OLD_MODULES)
-		check(old[i].ns.Wish ~= nil and old[i].ns.Seen == nil, "the earlier release has wishlists and no vendors seen")
-	end
-	for i = 1, 4 do new[i] = newNode("New" .. i .. " Copy") end
-	for _, n in ipairs(old) do all[#all + 1] = n end
-	for _, n in ipairs(new) do all[#all + 1] = n end
-	for i, n in ipairs(all) do
-		n.guild = "MixedGuild"
-		after(i * 20, function()
-			login(n)
-			after(3, function() n.ns.Sync.SetOwn(randomProfs()) end)
-		end)
-	end
-	runUntil(clock + #all * 20 + 120)
-	local function same(list, view)
-		local ref, n = view(list[1]), 0
-		for _, node in ipairs(list) do
-			if view(node) == ref then n = n + 1 end
-		end
-		return n
-	end
-	local function of(field)
-		return function(node)
-			local s = {}
-			for _, owner in ipairs(node.ns[field].Owners()) do
-				s[#s + 1] = owner .. "=" .. node.ns[field].Get(owner).rev
-			end
-			return table.concat(s, " ")
-		end
-	end
+elseif not oldHas("Seen") then
+	-- 14. A release with wishlists but without the vendors seen: its copies
+	-- drop those messages whole, records and wishlists sync across both,
+	-- the vendors among the current copies.
+	local old, new, all = mixedGuild()
 	local wishes, vendors = of("Wish"), of("Seen")
+	for _, n in ipairs(old) do
+		check(n.ns.Wish ~= nil and n.ns.Seen == nil, "the earlier release has wishlists and no vendors seen")
+	end
 	check(same(all, snapshot) == 7 and #all[1].ns.Store.Owners() == 7,
 		("mixed versions: all 7 hold the 7 records (%d/7)"):format(same(all, snapshot)))
 	local S = new[1].ns.Seen
@@ -1208,6 +1208,84 @@ else
 	check(snapshot(new[4]) == snapshot(old[2]) and traffic.sent.sGUILD == 1 and not traffic.sent.tGUILD,
 		"a current copy among earlier ones syncs its records and waits for no answer about vendors")
 	print(("mixed versions, wishlists on both sides (3 earlier, 4 current): %d checks so far"):format(checks))
+else
+	-- 15. A release with the same three tables, such as 1.4.0: a guild
+	-- whose members update on different days stays in sync on all three
+	-- (docs/design.md, "Sync"), each version answering the other.
+	local old, new, all = mixedGuild()
+	local wishes, vendors = of("Wish"), of("Seen")
+	local function sale(item, npc, name, map)
+		return new[1].ns.Seen.Encode({ [item] = { [npc] = { name = name, map = map } } })
+	end
+	-- How many of the players hold this many records, wishlists, vendor
+	-- records and known sales.
+	local function holding(list, r, w, v)
+		local n = 0
+		for _, node in ipairs(list) do
+			local ns = node.ns
+			if #ns.Store.Owners() == r and #ns.Wish.Owners() == w and #ns.Seen.Owners() == v and ns.Seen.Count() == v then
+				n = n + 1
+			end
+		end
+		return n
+	end
+	local function equal(list)
+		return same(list, snapshot) == #list and same(list, wishes) == #list and same(list, vendors) == #list
+	end
+
+	old[1].ns.Sync.SetWish({ 2330 })
+	new[1].ns.Sync.SetWish({ 2963 })
+	old[2].ns.Sync.SetSeen(sale(5642, 3348, "Kor'geld", 1454))
+	new[2].ns.Sync.SetSeen(sale(5485, 4200, "Laird", 1439))
+	runUntil(clock + 30)
+	check(equal(all) and holding(all, 7, 2, 2) == 7,
+		("mixed versions: records, wishlists and vendors cross both versions (%d/7)"):format(holding(all, 7, 2, 2)))
+
+	-- Both versions change all three tables while one player of each is away.
+	logout(old[3])
+	logout(new[4])
+	runUntil(clock + 5)
+	old[1].ns.Sync.SetOwn(randomProfs())
+	new[1].ns.Sync.SetOwn(randomProfs())
+	old[2].ns.Sync.SetWish({ 3170 })
+	new[2].ns.Sync.SetWish({ 18560 })
+	old[1].ns.Sync.SetSeen(sale(6270, 3364, "Borya", 1454))
+	new[3].ns.Sync.SetSeen(sale(5528, 4307, "Heldan Galesong", 1439))
+	runUntil(clock + 30)
+
+	-- Each comes back to players of the other version only.
+	logout(old[1])
+	logout(old[2])
+	runUntil(clock + 5)
+	login(old[3])
+	runUntil(clock + 60)
+	check(equal({ new[1], new[2], new[3], old[3] }) and holding({ old[3] }, 7, 4, 4) == 1,
+		"an earlier copy catches up on all three tables from current ones")
+	for _, n in ipairs({ new[1], new[2], new[3], old[3] }) do logout(n) end
+	runUntil(clock + 5)
+	login(old[1])
+	login(old[2])
+	runUntil(clock + 60)
+	login(new[4])
+	runUntil(clock + 60)
+	check(equal({ old[1], old[2], new[4] }) and holding({ new[4] }, 7, 4, 4) == 1,
+		"a current copy catches up on all three tables from earlier ones")
+
+	-- In sync, a login of either version draws no answer from the other.
+	for _, n in ipairs({ new[1], new[2], new[3], old[3] }) do login(n) end
+	runUntil(clock + 60)
+	for _, n in ipairs({ old[3], new[4] }) do
+		logout(n)
+		runUntil(clock + 5)
+		reset()
+		login(n)
+		runUntil(clock + 60)
+		local sent = traffic.sent
+		check(sent.HGUILD == 1 and sent.hGUILD == 1 and sent.sGUILD == 1
+			and not sent.AGUILD and not sent.aGUILD and not sent.tGUILD and traffic.WHISPER == 0,
+			("mixed versions: in-sync login of %s draws no answer (GUILD %d, WHISPER %d)"):format(n.name, traffic.GUILD, traffic.WHISPER))
+	end
+	print(("mixed versions, all three tables on both sides (3 earlier, 4 current): %d checks so far"):format(checks))
 end
 
 -- A boss fight blocks addon messages for minutes (the player's ask: every
