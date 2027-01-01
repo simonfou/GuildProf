@@ -76,6 +76,8 @@ CreateFrame = function(kind, name, parent, template)
 	if template == "BasicFrameTemplateWithInset" then
 		w.TitleText = newWidget("FontString")
 		w.CloseButton = newWidget("Button")
+		-- The template's X closes its window as a UI panel.
+		w.CloseButton:SetScript("OnClick", function() HideUIPanel(w) end)
 	elseif template == "SearchBoxTemplate" then
 		w.Instructions = newWidget("FontString")
 	elseif template == "RightSideTabTemplate" then
@@ -101,7 +103,17 @@ time = os.time
 GetServerTime = function() return 1800000000 + math.floor(clock) end
 C_Timer = {
 	After = function(sec, fn) timers[#timers + 1] = { at = clock + sec, fn = fn } end,
-	NewTicker = function(sec, fn) return { Cancel = function() end } end,
+	NewTicker = function(sec, fn)
+		local t = {}
+		local function tick()
+			if t.cancelled then return end
+			fn()
+			timers[#timers + 1] = { at = clock + sec, fn = tick }
+		end
+		timers[#timers + 1] = { at = clock + sec, fn = tick }
+		t.Cancel = function() t.cancelled = true end
+		return t
+	end,
 }
 local function runTimers(limit)
 	while true do
@@ -156,15 +168,54 @@ C_Spell = {
 	GetSpellTexture = function() return 1 end,
 	GetSpellLink = function() return nil end,
 }
+local DRESSABLE, COMPANION = {}, {} -- item ids the combat section previews
 C_Item = {
 	GetItemIconByID = function() return 2 end,
 	GetItemQualityByID = function() return 1 end,
 	GetItemNameByID = function(id) return "Item " .. id end,
 	RequestLoadItemDataByID = function() end,
 	GetItemInfo = function() return nil end,
+	IsDressableItemByID = function(link) return DRESSABLE[tonumber(link:match("|Hitem:(%d+)"))] or false end,
 }
-IsModifiedClick = function() return false end
-HandleModifiedItemClick = function() return false end
+-- In combat the client's panel functions refuse every call from addon code,
+-- whether or not the frame is a panel, and return early for a frame already
+-- in the asked state (UIParentPanelManager.lua, build 1.60.1.71619).
+local combat = false
+local refused = {} -- each "Interface action failed because of an AddOn"
+InCombatLockdown = function() return combat end
+function ShowUIPanel(f)
+	if f:IsShown() then return end
+	if combat then refused[#refused + 1] = "ShowUIPanel" return end
+	f:Show()
+end
+function HideUIPanel(f)
+	if not f:IsShown() then return end
+	if combat then refused[#refused + 1] = "HideUIPanel" return end
+	f:Hide()
+end
+DressUpFrame = newWidget("Frame")
+SideDressUpFrame = newWidget("Frame")
+SideDressUpFrame.parentFrame = newWidget("Frame")
+local modifier -- the modified click the player holds: "CHATLINK" or "DRESSUP"
+IsModifiedClick = function(action) return action == modifier end
+-- Ctrl-click previews gear, companions and mounts, in the side dressing room
+-- while its window is open, and does nothing else (DressUpFrames.lua).
+local previewed
+HandleModifiedItemClick = function(link)
+	local id = tonumber(link:match("|Hitem:(%d+)"))
+	if modifier == "DRESSUP" and id and (DRESSABLE[id] or COMPANION[id]) then
+		ShowUIPanel(SideDressUpFrame.parentFrame:IsShown() and SideDressUpFrame or DressUpFrame)
+		previewed = link
+		return true
+	end
+	return false
+end
+C_PetJournal = { GetPetInfoByItemID = function(id)
+	if COMPANION[id] then
+		return "Companion", 1, 1, 7, "", "", false, true, false, false, true, 8, 9
+	end
+end }
+C_MountJournal = { GetMountFromItem = function() return nil end }
 local whispered
 ChatFrameUtil = { SendTell = function(name) whispered = name end }
 hooksecurefunc = function(t, name, fn)
@@ -1540,6 +1591,70 @@ ok, err = pcall(function()
 	check(not GuildProfFrame.members:GetText():find("older", 1, true), "no older-version count under the professions")
 end)
 check(ok, "versions: " .. tostring(err))
+
+-- Combat (the player's ask: every interaction with GuildProf works in combat
+-- as it does out of it).
+ok, err = pcall(function()
+	C_Item.GetItemInfo = function(id) return "Item " .. id, "|cffffffff|Hitem:" .. id .. "|h[Item " .. id .. "]|h|r" end
+	DressUpFrame:Hide(); SideDressUpFrame:Hide(); SideDressUpFrame.parentFrame:Hide()
+	combat = true
+
+	if not GuildProfFrame:IsShown() then ns.UI.Toggle() end
+	GuildProfFrame.CloseButton:Click()
+	check(not GuildProfFrame:IsShown(), "the X closes the window in combat")
+
+	local cf = newWidget("Frame")
+	CommunitiesFrame = cf
+	cf:SetSize(814, 426)
+	cf.GuildInfoTab, cf.RosterTab = newWidget("Button"), newWidget("Button")
+	cf.UpdateCommunitiesTabs, cf.SetDisplayMode = function() end, function() end
+	event("ADDON_LOADED", "Blizzard_Communities")
+	GuildProfGuildTab:Click()
+	check(GuildProfFrame:IsShown(), "guild tab opens the window in combat")
+	GuildProfFrame.CloseButton:Click()
+	check(not GuildProfFrame:IsShown() and not GuildProfGuildTab:GetChecked(), "the X closes it on the guild frame in combat")
+
+	ns.UI.Toggle()
+	for _, w in ipairs(created) do
+		if rawget(w, "sl") == 197 then w:Click() end
+	end
+	for _, r in ipairs(rows()) do
+		if r:IsShown() and r.entry.kind == "recipe" and r.entry.id == 2963 then r:Click("LeftButton") end
+	end
+	local icon, product = ns.UI.detail.icon, ns.Recipes[2963][3]
+	local function ctrlClick()
+		previewed, modifier = nil, "DRESSUP"
+		icon:Click()
+		modifier = nil
+	end
+	DRESSABLE[product] = true
+	ctrlClick()
+	check(previewed and DressUpFrame:IsShown(), "Ctrl-click previews gear in combat")
+	DressUpFrame:Hide(); SideDressUpFrame.parentFrame:Show()
+	ctrlClick()
+	check(previewed and SideDressUpFrame:IsShown() and not DressUpFrame:IsShown(),
+		"with the side dressing room's window open, that one shows")
+	SideDressUpFrame:Hide(); SideDressUpFrame.parentFrame:Hide()
+	DRESSABLE[product], COMPANION[product] = nil, true
+	ctrlClick()
+	check(previewed and DressUpFrame:IsShown(), "Ctrl-click previews a companion in combat")
+	DressUpFrame:Hide(); COMPANION[product] = nil
+	ctrlClick()
+	check(not DressUpFrame:IsShown(), "an item with nothing to preview opens no dressing room")
+	check(#refused == 0, "no action refused in combat: " .. table.concat(refused, ", "))
+
+	-- A boss fight also blocks addon messages (result 11): /gp sync says it
+	-- waits instead of claiming the request went out.
+	runTimers(clock + 60) -- what was queued has left
+	local realSend, realPrint, out = C_ChatInfo.SendAddonMessage, print, {}
+	C_ChatInfo.SendAddonMessage = function() return 11 end
+	print = function(...) out[#out + 1] = table.concat({ ... }, " ") end
+	SlashCmdList.GUILDPROF("sync")
+	print, C_ChatInfo.SendAddonMessage = realPrint, realSend
+	check(out[#out] and out[#out]:find("blocks addon messages", 1, true), "/gp sync in a boss fight: " .. tostring(out[#out]))
+	combat = false
+end)
+check(ok, "combat: " .. tostring(err))
 
 print(("ui smoke: %d failures"):format(failures))
 os.exit(failures == 0 and 0 or 1)

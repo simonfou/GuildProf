@@ -206,18 +206,50 @@ local function itemLink(item)
 	return link
 end
 
+-- The items a Ctrl-click previews: gear, companions and mounts.
+local function previews(link, item)
+	if C_Item.IsDressableItemByID(link) then
+		return true
+	end
+	if C_PetJournal and C_PetJournal.GetPetInfoByItemID and C_PetJournal.GetPetInfoByItemID(item) then
+		return true
+	end
+	local mount = C_MountJournal and C_MountJournal.GetMountFromItem and C_MountJournal.GetMountFromItem(item)
+	return mount ~= nil and mount ~= 0
+end
+
+-- The dressing room the client picks: the side one of a window that is open.
+local function dressingRoom()
+	for _, f in ipairs({ SideDressUpFrame, TransmogAndMountDressupFrame }) do
+		if f.parentFrame and f.parentFrame:IsShown() then
+			return f
+		end
+	end
+	return DressUpFrame
+end
+
+-- In combat the client refuses an addon's click that opens the dressing room
+-- (ShowUIPanel), but not a plain Show, and it does not try to open one that
+-- is already shown. `item` is 0 for a link that is no item.
+local function clickLink(link, item)
+	if InCombatLockdown() and IsModifiedClick("DRESSUP") and item > 0 and previews(link, item) then
+		dressingRoom():Show()
+	end
+	return HandleModifiedItemClick(link)
+end
+
 local function linkItem(item)
 	local link = itemLink(item)
-	return link and HandleModifiedItemClick and HandleModifiedItemClick(link)
+	return link and HandleModifiedItemClick and clickLink(link, item)
 end
 
 local function linkRecipe(id)
 	local item = itemOf(id)
 	local link = item > 0 and itemLink(item)
 	if not link and C_Spell.GetSpellLink then
-		link = C_Spell.GetSpellLink(id)
+		link, item = C_Spell.GetSpellLink(id), 0
 	end
-	return link and HandleModifiedItemClick and HandleModifiedItemClick(link)
+	return link and HandleModifiedItemClick and clickLink(link, item)
 end
 
 -- Where a recipe item comes from, from the generated data.
@@ -1312,6 +1344,9 @@ local function build()
 	frame.TitleText:SetText(L.TITLE)
 	frame:Hide()
 	tinsert(UISpecialFrames, "GuildProfFrame")
+	-- The template's X calls HideUIPanel, which the client refuses to addons
+	-- in combat.
+	frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
 
 	profButtons = {}
 	-- The wishlist first, then the crafting and the gathering professions,

@@ -91,22 +91,25 @@ local function newTable(store, L, opts)
 			return
 		end
 		waiting, syncPeer = now(), nil
-		log(L.H .. " sent", store.Digest(), #store.Owners() .. " records")
-		Comm.Send("GUILD", L.H .. store.Digest())
-		local sent = waiting
-		C_Timer.After(HELLO_WINDOW, function()
-			if waiting ~= sent then
-				return -- answered, or a newer H went out
-			end
-			waiting = nil
-			ready = true
-			log(L.H .. ": no answer, table taken as current")
-			-- Two players who logged in together with stale tables could not
-			-- answer each other: try once more now that both answer.
-			if heardOtherHello and not retried then
-				retried = true
-				C_Timer.After(ns.random(5, 30) / 10, opts.retry or T.Hello)
-			end
+		log(L.H .. " queued", store.Digest(), #store.Owners() .. " records")
+		-- The wait for an answer runs from when the H leaves.
+		Comm.Send("GUILD", L.H .. store.Digest(), nil, function()
+			waiting = now()
+			local sent = waiting
+			C_Timer.After(HELLO_WINDOW, function()
+				if waiting ~= sent then
+					return -- answered, or a newer H went out
+				end
+				waiting = nil
+				ready = true
+				log(L.H .. ": no answer, table taken as current")
+				-- Two players who logged in together with stale tables could
+				-- not answer each other: try once more now that both answer.
+				if heardOtherHello and not retried then
+					retried = true
+					C_Timer.After(ns.random(5, 30) / 10, opts.retry or T.Hello)
+				end
+			end)
 		end)
 	end
 

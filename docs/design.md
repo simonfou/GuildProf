@@ -295,6 +295,12 @@ increasing). Higher rev wins, so merging is order-independent.
   broadcasts it on GUILD instead, since the others likely have it stale too.
 - On demand: `/gp sync` rescans the player's professions and sends `H`;
   opening the window sends `H` when none was sent in the last 60 s.
+- **Addon message lockdown** (result 11, during a boss fight among
+  others): the message stays first in its queue and is tried again at
+  the channel's pace until the game takes it. The 20 s wait for an
+  answer to an `H` starts when the `H` leaves. `/gp sync` says that it
+  waits. What is still queued at a logout or `/reload` is lost; the next
+  login's sync covers it.
 - Every protocol step is traced with its time in `GuildProfDB.diag.sync`
   (last 80 lines).
   Whispers outside instances are not throttled by the client.
@@ -419,3 +425,6 @@ First `/console scriptErrors 1`, then a full game restart for a first install; `
 | GP23 | Select an unknown recipe whose sources end with "+N more creatures", click the sources, click again | every creature on its own line with its zone and "Click to shorten the list"; the short list comes back | not run |
 | GP24 | Two members on a version that shares vendors; one opens a merchant that sells a recipe nobody knows, the other selects that recipe | the vendor under "Where to find it", marked "seen by a guildmate"; `/gp status` counts the sales known in the guild | not run |
 | GP25 | Select the unknown Herbalism recipe Greenhouse | "Dropped by Shadetooth (Excavation Site: Wetlands)" and no vendor line | not run |
+| GP26 | In combat, open the window with `/gp` and click its X; do the same from the guild frame's GuildProf tab | both close; no "Interface action failed because of an AddOn" | not run |
+| GP27 | In combat, Ctrl-click the icon of a recipe that makes a piece of gear; close the dressing room with its X; do it again, then leave combat, use the bank and the dressing room as usual | the dressing room shows the character with the piece both times and closes; no blocked-action message during or after the fight | not run |
+| GP28 | In a boss fight, `/gp sync` and star a recipe; after the fight, check with a guildmate | the command says it waits; the guildmate sees the star without another sync | not run |

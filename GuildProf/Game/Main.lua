@@ -333,7 +333,8 @@ SlashCmdList.GUILDPROF = function(msg)
 	elseif cmd == "sync" then
 		ns.Scan.Basic()
 		Sync.Hello()
-		ns.Print("sync requested")
+		ns.Print(Comm.locked and "sync waits: the game blocks addon messages right now, it goes out once it allows them"
+			or "sync requested")
 	elseif cmd == "scan" then
 		ns.Scan.Basic()
 		ns.Scan.Window()

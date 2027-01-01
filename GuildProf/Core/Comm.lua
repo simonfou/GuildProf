@@ -32,6 +32,7 @@ local sentGuild = {} -- text -> time, to recognize the player's own echo
 local handler
 
 Comm.stats = { sent = 0, received = 0, dropped = 0 }
+Comm.locked = false -- the client refused the last message for a lockdown
 
 function Comm.SetHandler(fn)
 	handler = fn
@@ -75,6 +76,9 @@ local function trySend(kind, item)
 	if result == 3 or result == 8 then -- AddonMessageThrottle, ChannelThrottle
 		return "retry"
 	end
+	if result == 11 then -- AddOnMessageLockdown: a boss fight, among others
+		return "locked"
+	end
 	return "drop", result
 end
 
@@ -85,7 +89,8 @@ local function pump()
 		local b = buckets[kind]
 		while q[1] and b.tokens >= 1 do
 			local status, code = trySend(kind, q[1])
-			if status == "retry" then
+			Comm.locked = status == "locked"
+			if status == "retry" or status == "locked" then
 				b.tokens = 0
 				break
 			end
@@ -95,6 +100,9 @@ local function pump()
 				Comm.stats.sent = Comm.stats.sent + 1
 				if kind == "GUILD" then
 					sentGuild[item.text] = GetTime()
+				end
+				if item.onSent then
+					item.onSent()
 				end
 			else
 				Comm.stats.dropped = Comm.stats.dropped + 1
@@ -127,11 +135,13 @@ function Comm.Frame(body)
 	return texts
 end
 
--- kind: "GUILD" or "WHISPER" (target required).
-function Comm.Send(kind, body, target)
+-- kind: "GUILD" or "WHISPER" (target required). onSent runs once the whole
+-- body has left, which a lockdown can put minutes later.
+function Comm.Send(kind, body, target, onSent)
 	local q = queues[kind]
-	for _, text in ipairs(Comm.Frame(body)) do
-		q[#q + 1] = { text = text, target = target }
+	local texts = Comm.Frame(body)
+	for i, text in ipairs(texts) do
+		q[#q + 1] = { text = text, target = target, onSent = i == #texts and onSent or nil }
 	end
 	if not ticker then
 		refill(GetTime())
